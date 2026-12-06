@@ -1,0 +1,49 @@
+{
+  "name": "zywind-ai-agent",
+  "version": "1.0.0",
+  "description": "竹影清风AI工作台（ZYWindAIAgent）— 极简 AI Agent 桌面工具",
+  "main": "out/main/main.js",
+  "author": "zyqf",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.js",
+    "test": "npm run build && node --test tests/run-command-stdin.test.cjs tests/artifacts.test.cjs tests/tool-protocol.test.cjs tests/tools-smoke.test.cjs tests/ppt-robust.test.cjs",
+    "start": "npm run build && electron .",
+    "smoke": "npm run build && electron . --smoke",
+    "dist": "npm run build && electron-builder"
+  },
+  "dependencies": {
+    "highlight.js": "^11.11.1",
+    "jszip": "^3.10.1",
+    "mammoth": "^1.8.0",
+    "pdf-parse": "^1.1.1"
+  },
+  "devDependencies": {
+    "electron": "44.12.1",
+    "electron-builder": "^26.18.0",
+    "typescript": "^5.5.4"
+  },
+  "build": {
+    "appId": "com.zyqf.zywindaiagent",
+    "productName": "竹影清风AI工作台",
+    "executableName": "ZYWindAIAgent",
+    "artifactName": "ZYWindAIAgent-${version}-${arch}.${ext}",
+    "directories": {
+      "output": "Release"
+    },
+    "files": [
+      "out/**/*",
+      "package.json"
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "dir",
+        "zip"
+      ]
+    }
+  },
+  "allowScripts": {
+    "electron@45.4.1": true
+  }
+}
