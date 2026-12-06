@@ -1,0 +1,34 @@
+node_modules/
+out/
+Release*/
+release*/
+dist/
+dist-*/
+.launch-check/
+sessions/
+*.log
+diag-tray.log
+*.tmp
+*.tmp-*
+.DS_Store
+Thumbs.db
+
+# Electron 运行时缓存（开发目录被当作 userData 时会生成，不应进仓库）
+Code Cache/
+GPUCache/
+GPUPersistentCache/
+GrShaderCache/
+ShaderCache/
+DawnGraphiteCache/
+DawnWebGPUCache/
+Local Storage/
+Session Storage/
+Network/
+Shared Dictionary/
+Preferences
+Local State
+DIPS
+*.db
+*.db-journal
+_favicon_multi.ico
+settings.json
