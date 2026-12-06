@@ -41,6 +41,16 @@
         "dir",
         "zip"
       ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowElevation": true,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "竹影清风AI工作台",
+      "artifactName": "ZYWindAIAgent-Setup-${version}-${arch}.${ext}"
     }
   },
   "allowScripts": {
