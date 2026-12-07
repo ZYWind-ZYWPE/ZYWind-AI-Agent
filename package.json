@@ -1,6 +1,6 @@
 {
   "name": "zywind-ai-agent",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "竹影清风AI工作台（ZYWindAIAgent）— 极简 AI Agent 桌面工具",
   "main": "out/main/main.js",
   "author": "zyqf",
