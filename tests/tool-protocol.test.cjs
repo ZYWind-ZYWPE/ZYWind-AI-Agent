@@ -1,13 +1,31 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
 
-const { extractBareToolCalls, extractXmlToolCalls, stripToolMarkers, stripBareToolBlocks, parseToolCallBlocks, cleanCallShells } = require("../out/main/agent.js");
+const { extractBareToolCalls, extractXmlToolCalls, stripToolMarkers, stripBareToolBlocks, parseToolCallBlocks, cleanCallShells, repairLooseJson, sampleToolArgs } = require("../out/main/agent.js");
 const { normalizeToolArgs } = require("../out/main/tools.js");
 
 test("调用被抽走后只剩 [ , , ] / 空代码块时清干净，正常代码块保留", () => {
   assert.equal(cleanCallShells("好的。\n```json\n[\n,\n,\n]\n```").trim(), "好的。");
   assert.equal(cleanCallShells("```\n[ , ]\n```").trim(), "");
   assert.match(cleanCallShells("示例：\n```js\nconst a = 1;\n```"), /const a = 1/);
+});
+
+test("手写 JSON 容错：尾逗号 / 中文引号 / 单引号也能解析", () => {
+  const a = extractBareToolCalls('[{"tool":"write","args":{"path":"a.txt","content":"x",},}]', { n: 0 });
+  assert.equal(a.calls.length, 1);
+  assert.equal(a.calls[0].name, "write");
+  const b = extractBareToolCalls('[{“tool”:“write”,“args”:{“path”:“b.txt”,“content”:“y”}}]', { n: 0 });
+  assert.equal(b.calls.length, 1);
+  assert.equal(b.calls[0].name, "write");
+  assert.equal(repairLooseJson('{"a":1,}'), '{"a":1}');
+});
+
+test("纠正提示的示例按工具生成必填字段", () => {
+  const a = sampleToolArgs("write");
+  assert.ok(a.file_path);
+  assert.ok(a.content);
+  const b = sampleToolArgs("pwsh");
+  assert.ok(b.command);
 });
 
 test("模型最常用的 ```json [{\"tool\",\"args\"}] 调用能被识别并清干净", () => {
@@ -22,31 +40,31 @@ test("模型最常用的 ```json [{\"tool\",\"args\"}] 调用能被识别并清�
 });
 
 test("参数被写成字符串、OpenAI function 包裹也能解析", () => {
-  const a = extractBareToolCalls('{"tool":"read_file","args":"{\\"path\\":\\"a.txt\\"}"}', { n: 0 });
+  const a = extractBareToolCalls('{"tool":"read","args":"{\\"file_path\\":\\"a.txt\\"}"}', { n: 0 });
   assert.equal(a.calls.length, 1);
-  assert.equal(JSON.parse(a.calls[0].args).path, "a.txt");
-  const b = extractBareToolCalls('{"function":{"name":"read_file","arguments":{"path":"b.txt"}}}', { n: 0 });
+  assert.equal(JSON.parse(a.calls[0].args).file_path, "a.txt");
+  const b = extractBareToolCalls('{"function":{"name":"read","arguments":{"file_path":"b.txt"}}}', { n: 0 });
   assert.equal(b.calls.length, 1);
-  assert.equal(JSON.parse(b.calls[0].args).path, "b.txt");
+  assert.equal(JSON.parse(b.calls[0].args).file_path, "b.txt");
 });
 
 test("<tool_call> 标准块能解析（多块 + tool-call 变体）", () => {
-  const content = '先读文件。\n<tool_call>\n{"name":"read_file","arguments":{"path":"a.txt"}}\n</tool_call>\n' +
-    '<tool-call>{"name":"todo_write","arguments":{"tasks":[]}}</tool-call>';
+  const content = '先读文件。\n<tool_call>\n{"name":"read","arguments":{"file_path":"a.txt"}}\n</tool_call>\n' +
+    '<tool-call>{"name":"todo_write","arguments":{"todos":[]}}</tool-call>';
   const calls = parseToolCallBlocks(content);
   assert.equal(calls.length, 2);
-  assert.equal(calls[0].name, "read_file");
-  assert.equal(JSON.parse(calls[0].args).path, "a.txt");
+  assert.equal(calls[0].name, "read");
+  assert.equal(JSON.parse(calls[0].args).file_path, "a.txt");
   assert.equal(calls[1].name, "todo_write");
   assert.equal(stripToolMarkers(content, true), "先读文件。");
 });
 
 test("统一参数校验：缺必填报错、可纠正类型自动纠正、未知工具明确拒绝", () => {
-  const miss = normalizeToolArgs("read_file", {});
-  assert.ok(miss.error && miss.error.includes("path"));
-  const num = normalizeToolArgs("read_file", { path: 123 });
+  const miss = normalizeToolArgs("read", {});
+  assert.ok(miss.error && miss.error.includes("file_path"));
+  const num = normalizeToolArgs("read", { file_path: 123 });
   assert.equal(num.error, undefined);
-  assert.equal(num.args.path, "123");
+  assert.equal(num.args.file_path, "123");
   const nested = normalizeToolArgs("ppt_add_slide", {
     path: "a.pptx", slide: '{"layout":"content","title":"x"}',
   });
@@ -69,11 +87,11 @@ test("裸 JSON 工具调用能被识别并从正文里去掉", () => {
 });
 
 test("裸 JSON 调用数组也能逐个识别", () => {
-  const content = '[{"name":"todo_write","arguments":{"tasks":[{"content":"甲","status":"doing"}]}},{"name":"read_file","arguments":{"path":"a.txt"}}]';
+  const content = '[{"name":"todo_write","arguments":{"tasks":[{"content":"甲","status":"doing"}]}},{"name":"read","arguments":{"path":"a.txt"}}]';
   const r = extractBareToolCalls(content, { n: 0 });
   assert.equal(r.calls.length, 2);
   assert.equal(r.calls[0].name, "todo_write");
-  assert.equal(r.calls[1].name, "read_file");
+  assert.equal(r.calls[1].name, "read");
 });
 
 test("被截断的裸 JSON 不会当成正常正文，也不会解析出假调用", () => {
@@ -85,9 +103,9 @@ test("被截断的裸 JSON 不会当成正常正文，也不会解析出假调�
 });
 
 test("TOOL{...} 协议残片会被清掉（含漏掉 @@ 的裸形式）", () => {
-  const bare = 'TOOL{"read_file":{"path":"a.txt"}}@@';
+  const bare = 'TOOL{"read":{"path":"a.txt"}}@@';
   assert.equal(stripToolMarkers(bare, true), "");
-  const withText = '好的。\nTOOL{"read_file":{"path":"a.txt"}}@@\n继续。';
+  const withText = '好的。\nTOOL{"read":{"path":"a.txt"}}@@\n继续。';
   assert.equal(stripToolMarkers(withText, true), "好的。\n继续。");
 });
 
@@ -112,7 +130,7 @@ test("行首「工具名{参数}」也能识别为调用并从正文删掉", () 
 });
 
 test("裸 JSON 调用后紧跟的正文不会被吞掉", () => {
-  const content = '{"name":"read_file","arguments":{"path":"a.txt"}}\n读完就继续做下一页。';
+  const content = '{"name":"read","arguments":{"path":"a.txt"}}\n读完就继续做下一页。';
   const r = extractBareToolCalls(content, { n: 0 });
   assert.equal(r.calls.length, 1);
   assert.equal(r.cleaned, "读完就继续做下一页。");

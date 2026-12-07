@@ -10,6 +10,8 @@
     "test": "npm run build && node --test tests/run-command-stdin.test.cjs tests/artifacts.test.cjs tests/tool-protocol.test.cjs tests/tools-smoke.test.cjs tests/ppt-robust.test.cjs",
     "start": "npm run build && electron .",
     "smoke": "npm run build && electron . --smoke",
+    "selfcheck": "npm run build && node scripts/selfcheck.cjs",
+    "selfcheck:json": "npm run build && node scripts/selfcheck.cjs --json",
     "dist": "npm run build && electron-builder"
   },
   "dependencies": {

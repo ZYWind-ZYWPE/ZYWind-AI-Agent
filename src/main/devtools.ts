@@ -1,7 +1,7 @@
 /**
  * 编程能力工具层：目录浏览 + 代码内容搜索。
- * 与 read_file/write_file/run_command 组成完整开发闭环：
- *   list_dir 摸清项目结构 → grep_files 定位代码 → read_file 精读 → write_file 修改 → run_command 构建验证。
+ * 与 read/write/edit/pwsh 组成完整开发闭环：
+ *   glob 摸清项目结构 → grep 定位代码 → read 精读 → edit/apply_patch 修改 → pwsh 构建验证。
  */
 import fs from "fs";
 import path from "path";
@@ -46,7 +46,7 @@ export async function listDirTool(root: string, args: {
     return { meta: { kind: "error", error: "目录不存在" }, text: `目录不存在：${base}。请检查 path 参数；相对路径基于工作目录 ${root}。` };
   }
   if (!fs.statSync(base).isDirectory()) {
-    return { meta: { kind: "error", error: "不是目录" }, text: `${base} 是文件不是目录。读文件请用 read_file。` };
+    return { meta: { kind: "error", error: "不是目录" }, text: `${base} 是文件不是目录。读文件请用 read。` };
   }
 
   const lines: string[] = [];

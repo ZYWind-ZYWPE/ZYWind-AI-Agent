@@ -220,7 +220,7 @@ export async function fetchPage(rawUrl: string, maxChars = 20000): Promise<Fetch
     const body = decodePage(buf, ct);
     // 非文本类直接拒绝（图片/二进制读正文无意义）
     if (/^(image|audio|video|application\/(octet-stream|zip|pdf|msword|vnd\.))/i.test(ct)) {
-      return { ok: false, title: "", text: "", contentType: ct, bytes: buf.byteLength, error: "该 URL 是二进制资源（" + ct.split(";")[0] + "），无法转文本。如需读取本地此类文件请用 read_file/view_image。" };
+      return { ok: false, title: "", text: "", contentType: ct, bytes: buf.byteLength, error: "该 URL 是二进制资源（" + ct.split(";")[0] + "），无法转文本。如需读取本地此类文件请用 read / read_image。" };
     }
     const isHtml = /html|xml|xhtml/i.test(ct) || /^\s*<(!doctype|html)/i.test(body);
     const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(body);

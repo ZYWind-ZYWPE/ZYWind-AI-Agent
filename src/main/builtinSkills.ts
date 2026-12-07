@@ -5,7 +5,7 @@
  */
 
 export interface BuiltinSkill {
-  /** 技能名（load_skill 的 name） */
+  /** 技能名（skill 工具的 name） */
   name: string;
   /** 分类，见 SKILL_CATEGORIES */
   category: string;
@@ -283,10 +283,10 @@ MAJOR.MINOR.PATCH：不兼容改动升 MAJOR，新增功能升 MINOR，修复升
     body: `# 会议纪要与行动项闭环
 
 ## 首选工具
-meeting_minutes：把结构化字段（conclusion/decisions/actions/risks/questions）一次写成正式纪要 .docx + 行动项/风险台账 .xlsx。
-只有原始转写文本时，把文本塞进 notes，工具按「决议：」「待办：任务|负责人|截止」「风险：」自动归类；仍应人工核对模型提炼结果。
+doc_create 写正式纪要 .docx（sections 里放会议信息表、结论、决策、行动项表格、风险），xlsx_create 出行动项/风险台账 .xlsx。
+只有原始转写文本时，先自己提炼出「结论 / 决策 / 行动项（任务|负责人|截止）/ 风险」，再分别传给两个工具；务必人工核对提炼结果。
 
-## 结构（工具已内置）
+## 结构
 1. 会议信息表：主题、时间、地点/形式、主持/记录、参会人。
 2. 一句话结论 + 核心要点：结论必须在最前，10 秒可读完。
 3. 关键决策：编号列出，写清"决定了什么"，不写过程。
@@ -297,10 +297,9 @@ meeting_minutes：把结构化字段（conclusion/decisions/actions/risks/questi
 - 只记结论与决策依据，不复述闲聊；区分"已决定"与"建议"。
 - 行动项缺责任人或截止日就写"待指定"，绝不省略列。
 - 数字、日期、人名逐项核对；不确定的标注"待确认"。
-- 复盘场景 template:"review"，周报场景 template:"weekly"，会自动追加对应框架。
 
 ## 交付
-生成后 read_file 回读 docx 校对；把 xlsx 行动项表发给责任人跟踪。`
+生成后 read 回读 docx 校对；把 xlsx 行动项表发给责任人跟踪；最后用 present 声明交付文件。`
   },
   {
     name: "Excel表格处理",
@@ -609,11 +608,11 @@ meeting_minutes：把结构化字段（conclusion/decisions/actions/risks/questi
   {
     name: "PPT演示文稿制作",
     category: "办公效率",
-    desc: "制作/生成 PPT、幻灯片、汇报演示时使用：大纲先行，ppt_create 整篇生成，read_file 校对，office_edit 微调，ppt_add_slide 补页。",
+    desc: "制作/生成 PPT、幻灯片、汇报演示时使用：大纲先行，ppt_create 整篇生成，read 校对，office_edit 微调，ppt_add_slide 补页。",
     body: `# PPT 演示文稿制作（叙事 + 视觉）
 
 ## 工具链
-1. office_plan：先出方案（故事线、数据清单、设计系统），再动手。
+1. 先在正文里写清故事线、数据清单与设计系统（一个主色、统一标题层级），再动手。
 2. ppt_create：从零生成 .pptx（16:9），11 种版式：
    - title 封面 / toc 目录 / section 章节页（subtitle 放章节号）
    - content 内容页（bullets，前缀两空格＝子级）/ two_col 双栏对比
@@ -623,12 +622,12 @@ meeting_minutes：把结构化字段（conclusion/decisions/actions/risks/questi
    - image 图片页（image:"路径.png"，自动等比缩放，bullets 当图注）
    - quote 金句 / end 结尾
    每页可传 kicker（眉题）、note（脚注）；正文页自动带页码和 footer。
-3. ppt_add_slide：追加同款版式新页；read_file 回读校对；office_edit 精确改字。
+3. ppt_add_slide：追加同款版式新页；read 回读校对；office_edit 精确改字。
 
 ## 制作流程
 1. 金字塔结构：结论先行 → 封面 → 目录 → 每部分 2-4 页 → 金句/总结 → 结尾。
 2. 先写每页标题（必须是结论句），再补论据；标题串起来就是完整故事。
-3. 一次 ppt_create 生成整篇（accent 全篇统一）；read_file 回读；office_edit 微调。
+3. 一次 ppt_create 生成整篇（accent 全篇统一）；read 回读；office_edit 微调。
 
 ## 视觉红线
 - 6x6 原则：每页 ≤6 条、每条 ≤2 行；一页一个观点。
@@ -639,21 +638,21 @@ meeting_minutes：把结构化字段（conclusion/decisions/actions/risks/questi
   {
     name: "全栈开发工作流",
     category: "研发编码",
-    desc: "开发网站/应用/后端/脚本等编程任务时使用：list_dir 摸结构 → grep_files 定位 → 修改 → run_command 构建 → 迭代验证。",
+    desc: "开发网站/应用/后端/脚本等编程任务时使用：glob 摸结构 → grep 定位 → 修改 → pwsh 构建 → 迭代验证。",
     body: `# 全栈开发工作流
 
 ## 核心循环（每个任务都走）
-1. 摸底：list_dir 看项目结构（package.json/requirements.txt/Cargo.toml 判断技术栈）。
-2. 定位：grep_files 按关键词找代码；read_file 精读相关文件（用 start_line/end_line 分段读大文件）。
+1. 摸底：glob "**/*" 或 pwsh dir 看项目结构（package.json/requirements.txt/Cargo.toml 判断技术栈）。
+2. 定位：grep 按关键词找代码；read 精读相关文件（用 offset/limit 分段读大文件）。
 3. 计划：todo_write 列任务清单，复杂任务先拆解。
-4. 实施：write_file 修改（优先 old_text 替换，避免整文件覆盖漏代码）。
-5. 验证：run_command 构建/测试/启动（npm run build、python -m pytest、go build ./...）。
-6. 迭代：报错 → grep_files/read_file 定位 → 修 → 再验证。绝不报"应该可以"就交付。
+4. 实施：局部改动用 edit（old_string 必须原样且唯一），跨文件/大改用 apply_patch，整文件重写才用 write。
+5. 验证：pwsh 构建/测试/启动（npm run build、python -m pytest、go build ./...）。
+6. 迭代：报错 → grep/read 定位 → 修 → 再验证。绝不报"应该可以"就交付。
 
 ## 技术栈要点
 - 前端：改完必须构建验证；浏览器缓存问题提醒用户硬刷新。
 - 后端：先看现有路由/中间件结构再新增，保持风格一致。
-- 数据库：写 SQL 前先确认表结构（read_file schema 或 run_command 查询）。
+- 数据库：写 SQL 前先确认表结构（read schema 或 pwsh 查询）。
 - 依赖：安装包前确认包管理器（npm/pnpm/yarn/pip）；锁文件存在就别换工具。
 - 配置：密钥/环境变量不硬编码进源码，写 .env 并提示用户。
 
@@ -692,15 +691,15 @@ meeting_minutes：把结构化字段（conclusion/decisions/actions/risks/questi
   {
     name: "全栈项目从零搭建",
     category: "研发编码",
-    desc: "用户说「做一个网站/后台/管理系统/小工具」时：用 scaffold_project 生成可跑工程，再 multi_file_write 批量落地，dev_server 联调。",
+    desc: "用户说「做一个网站/后台/管理系统/小工具」时：用 pwsh 初始化工程，apply_patch / write 落地代码，pwsh 后台跑起服务联调。",
     body: `# 全栈项目从零搭建
 
 ## 标准流程
 1. 先确认三件事：技术栈偏好、是否需要数据库/登录、交付形态（本地跑/部署）。信息不全就按最小可用方案做并说明假设。
-2. scaffold_project：fullstack=React+Vite+TS+Node API（含代理/测试/README），react=纯前端，node=纯 API，python=FastAPI，static=零依赖页面。**不要覆盖已有文件**（overwrite 默认 false）。
-3. multi_file_write 一次写入新增/修改的多个文件，避免逐个小调用与半途失败。
-4. dev_server 启动 npm run dev，读日志确认地址；前端改动提醒用户 Ctrl+Shift+R 硬刷新。
-5. run_command 跑 npm test / 构建，失败就按报错定位再修，禁止"应该可以"交付。
+2. 初始化：用 pwsh 跑官方脚手架（如 npm create vite@latest、npx create-next-app、python -m venv）。目标目录已有文件时不要覆盖，先问用户。
+3. 写代码：新增文件用 write；跨文件改动用 apply_patch 一次提交；局部改动用 edit。
+4. 起服务：pwsh 加 background:true 跑 npm run dev，再 job_output 读日志确认地址；前端改动提醒用户 Ctrl+Shift+R 硬刷新。
+5. 验证：pwsh 跑 npm test / 构建，失败就按报错定位再修，禁止"应该可以"交付。
 
 ## 工程约束
 - API 用 /api 前缀，前端配置代理，不写死绝对地址。
@@ -714,23 +713,25 @@ meeting_minutes：把结构化字段（conclusion/decisions/actions/risks/questi
   {
     name: "批量多文件编辑与回滚",
     category: "研发编码",
-    desc: "需要同时改动多个文件、脚手架后批量落地代码、或怕写一半失败时：用 multi_file_write 原子写入。",
+    desc: "需要同时改动多个文件时：用 apply_patch 一次提交多处修改，上下文不匹配就整批不落盘。",
     body: `# 批量多文件编辑
 
 ## 何时用
 - 一次改动 ≥3 个文件（组件 + 样式 + 路由 + 测试）。
-- 新增整套目录结构；需要"要么全成、要么全回滚"。
+- 新增整套目录结构；改动跨多个不相邻区域。
 
-## 用法
-files 数组每项二选一：
-- {"path":"src/a.ts","content":"完整内容"} —— 新建或整文件覆盖；
-- {"path":"src/b.ts","old_text":"原样且唯一的片段","new_text":"新内容"} —— 精确替换。
-old_text 必须在文件里原样出现且只出现一次，否则工具会拒绝并整体回滚。
+## 用法（apply_patch）
+一个 input 里写完整补丁：
+- 新建：*** Add File: src/a.ts，每行前加 +
+- 修改：*** Update File: src/b.ts，用 @@ 定位，空格开头是上下文、+ 新增、- 删除
+- 删除：*** Delete File: src/c.ts
+- 移动：*** Update File 后加 *** Move to: 新路径
+上下文必须与文件原文一致；匹配失败时补丁整体不生效，文件不会被改坏。
 
 ## 纪律
-1. 先用 list_dir / grep_files / read_file 看清上下文，再决定改哪些文件。
-2. 超过 40 个文件拆批；二进制文件不要用这个工具。
-3. 写完全部文件后必须跑构建/测试验证；编译错误通常来自漏改的引用。
+1. 先用 glob / grep / read 看清上下文，再决定改哪些文件。
+2. 一处不确定就拆成多个小补丁，别写一个巨大的补丁。
+3. 改完必须跑构建/测试验证；编译错误通常来自漏改的引用。
 4. 工作目录外的路径会触发确认；拒绝后不要绕过。`,
   },
   {
@@ -758,20 +759,20 @@ old_text 必须在文件里原样出现且只出现一次，否则工具会拒�
   {
     name: "本地联调与故障定位",
     category: "研发编码",
-    desc: "前后端联调、服务起不来、页面白屏、接口 500 时使用：dev_server 保留日志 + 分层定位。",
+    desc: "前后端联调、服务起不来、页面白屏、接口 500 时使用：pwsh 后台起服务 + job_output 读日志 + 分层定位。",
     body: `# 本地联调与故障定位
 
 ## 顺序（自下而上）
-1. 进程层：dev_server action=start 启动，看 PID 与日志；没起来先看 command/cwd 是否正确。
+1. 进程层：pwsh 加 background:true 启动服务，job_list 看任务状态，job_output 读启动日志；没起来先看 command/cwd 是否正确。
 2. 端口层：确认前端代理端口与后端监听端口一致；浏览器报 CORS 时先查代理是否生效。
-3. 接口层：curl/fetch 直接打 API，确认响应码与响应体；再用浏览器测。
+3. 接口层：pwsh 用 curl 直接打 API，确认响应码与响应体；再用浏览器测。
 4. 数据层：查库确认数据存在、字段类型正确、事务是否提交。
-5. 前端层：控制台报错 → grep_files 定位源码 → 修复 → 硬刷新（Ctrl+Shift+R）。
+5. 前端层：控制台报错 → grep 定位源码 → 修复 → 硬刷新（Ctrl+Shift+R）。
 
 ## 工具配合
-- dev_server logs：看服务实时输出，别靠猜。
-- grep_files：按报错关键词全局搜，比逐个 read_file 快。
-- multi_file_write：一次性改完关联文件，避免漏改。
+- job_output(wait:true)：等服务输出，别靠猜；跑完用 job_kill 收尾。
+- grep：按报错关键词全局搜，比逐个 read 快。
+- apply_patch：一次性改完关联文件，避免漏改。
 
 ## 纪律
 - 保留原始报错原文，不要转述成"可能不行"。
@@ -803,14 +804,14 @@ old_text 必须在文件里原样出现且只出现一次，否则工具会拒�
   {
     name: "办公交付物规划",
     category: "办公效率",
-    desc: "写报告、做汇报、出数据看板之前先规划：office_plan 生成内容大纲、数据清单、设计系统与质检清单。",
+    desc: "写报告、做汇报、出数据看板之前先规划：先在正文定内容大纲、数据清单、设计系统与质检清单，再调办公工具。",
     body: `# 办公交付物规划
 
 ## 为什么先规划
-大部分"内容散、设计乱"的交付物，都是没定结构就动手。office_plan 把目标、受众、大纲、数据、设计、验收一次定清楚。
+大部分"内容散、设计乱"的交付物，都是没定结构就动手。先把目标、受众、大纲、数据、设计、验收定清楚，再调工具。
 
-## 调用
-office_plan：goal（目标）、audience（受众）、deliverables（docx/pptx/xlsx）、key_points、data、tone、deadline；传 path 可落盘为 .md 方案。
+## 规划清单（写进正文，需要时可用 write 落盘为 .md 方案）
+- goal（目标）、audience（受众）、deliverables（docx/pptx/xlsx）、key_points、data、tone、deadline。
 
 ## 规划原则
 - 成功标准可检验：受众 10 秒抓结论、3 分钟拿证据、立刻知道下一步。
@@ -820,17 +821,17 @@ office_plan：goal（目标）、audience（受众）、deliverables（docx/pptx
 
 ## 衔接
 规划完按交付物分派：
-- docx → doc_create；PPT → ppt_create；数据 → xlsx_create；会议 → meeting_minutes。
-完成后一律 read_file 回读校对。`,
+- docx → doc_create；PPT → ppt_create；数据 → xlsx_create；已有文档改字 → office_edit。
+完成后一律 read 回读校对，最后用 present 声明交付。`,
   },
   {
     name: "Word 专业文档制作",
     category: "办公效率",
-    desc: "写报告/方案/合同初稿/白皮书等 Word 文档：doc_create 生成封面+目录+表格+页眉页脚，read_file 校对。",
+    desc: "写报告/方案/合同初稿/白皮书等 Word 文档：doc_create 生成封面+目录+表格+页眉页脚，read 校对。",
     body: `# Word 专业文档制作
 
 ## 工具链
-1. office_plan 定大纲（章节不超过 3 级）。
+1. 先在正文把大纲定清楚（章节不超过 3 级）。
 2. doc_create：title/subtitle/author/accent/cover/toc/header/footer；sections 每项可含：
    - heading + level（1-3）：标题层级，自动生成目录
    - text：正文段落
@@ -838,7 +839,7 @@ office_plan：goal（目标）、audience（受众）、deliverables（docx/pptx
    - callout：重点提示框（左侧主色条 + 浅底）
    - quote：引用；table：{headers,rows,widths} 专业表格
    - page_break：另起一页
-3. read_file 回读 .docx 校对；office_edit 精确替换文字。
+3. read 回读 .docx 校对；office_edit 精确替换文字。
 
 ## 内容标准
 - 一章一个主题；每段首句就是结论，后续才是论据。
@@ -859,7 +860,7 @@ office_plan：goal（目标）、audience（受众）、deliverables（docx/pptx
 ## 工具链
 1. 先定口径：指标定义、时间范围、单位、来源。
 2. xlsx_create：sheets 数组，每表可设 columns（header/width/format）、rows（二维数组）、formulas、totals、freeze、autofilter、chart、notes。
-3. read_file 回读 .xlsx（输出 [Sheet!A1=值] 带坐标）；office_edit 用 {sheet,cell,value} 精确改单元格。
+3. read 回读 .xlsx（输出 [Sheet!A1=值] 带坐标）；office_edit 用 {sheet,cell,value} 精确改单元格。
 
 ## 设计标准
 - 第一张表放"结论看板"：关键指标 + 图表；明细放后面。
@@ -902,12 +903,12 @@ office_plan：goal（目标）、audience（受众）、deliverables（docx/pptx
     desc: "写周报/月报/年终总结、项目复盘时使用：用数据说话，固化经验，定位根因，直接产出 docx。",
     body: `# 工作总结与项目复盘
 
-## 周报/月报（meeting_minutes template:"weekly"）
+## 周报/月报（doc_create 落盘）
 1. 本周完成：写结果与数据，不写"参与了"。
 2. 进行中与阻塞：卡点 + 需要谁支持 + 期望时间。
 3. 下周计划：最多三项，每项有明确交付物。
 
-## 项目复盘（template:"review"）
+## 项目复盘（doc_create 落盘）
 四问必答：
 1. 原目标是什么？达成度如何（用数据对比）？
 2. 哪些做法有效，可固化成流程/模板？
@@ -917,7 +918,7 @@ office_plan：goal（目标）、audience（受众）、deliverables（docx/pptx
 ## 输出标准
 - 结论前置；成绩不夸大、问题不模糊。
 - 每条经验对应一个可复用动作；每条根因对应一个预防机制。
-- 用 doc_create / meeting_minutes 落盘，行动项单独出 xlsx 跟踪。`,
+- 用 doc_create 落盘（sections 里分章写），行动项单独用 xlsx_create 出表跟踪。`,
   },
   {
     name: "数据分析报告",
@@ -938,5 +939,133 @@ office_plan：goal（目标）、audience（受众）、deliverables（docx/pptx
 - 相关不等于因果；样本不足要明说。
 - 图表标题写结论；坐标轴写单位；百分比注明基数。
 - 不用"略有提升"代替具体数字；不编造缺失数据。`,
+  },
+  {
+    name: "错误处理与容错设计",
+    category: "研发编码",
+    desc: "写或审错误处理、重试、超时、失败恢复时使用：区分预期失败与缺陷，保住失败后的状态，给出可执行的报错。",
+    body: `# 错误处理与容错设计
+
+## 先分类，再处理
+1. 预期失败（参数错、文件不存在、网络超时、限流）：必须可识别、可重试，报错写清「哪个入参、错在哪、怎么改」。
+2. 缺陷（空指针、断言失败、类型错误）：不要吞掉，让它上抛并带栈，别包装成"成功"。
+3. 取消：用户中止是正常结束，不是错误；要能传到子进程/请求，并补齐未执行的结果。
+
+## 三件事必须明确
+- 谁负责处理：调用方兜底还是本层恢复，写进注释。
+- 失败后的状态：已提交 / 部分生效 / 完全未生效，必须能说清；副作用无法回滚时要告诉用户。
+- 重试是否安全：只对幂等操作自动重试；非幂等操作重试前先确认上一次结果。
+
+## 写法红线
+- 不按错误文案做分支判断；用状态码、错误码、错误类型。
+- catch 里只记日志不算恢复：要么补偿、要么终止依赖工作、要么上抛。
+- 空 catch 只允许用于「失败也不影响后续」的清理动作，并写明原因。
+- 超时必须有上限；无限等待等于挂死。
+- 错误信息面向用户要可行动：发生了什么 + 影响范围 + 下一步。
+
+## 自检
+- 每个 catch 都能回答：什么错、谁处理、状态是否仍然有效。
+- 每个重试都有次数上限与退避，且不会放大故障。`,
+  },
+  {
+    name: "代码简化与性能优化",
+    category: "研发编码",
+    desc: "觉得代码绕、重复、慢时使用：先证明性能问题再优化，用删除与合并替代抽象，避免无用复杂度。",
+    body: `# 代码简化与性能优化
+
+## 简化优先于抽象
+1. 先删：未被调用的分支、兼容旧路径的开关、一次性辅助函数、重复实现。
+2. 再合：同一概念只留一处定义；把散落的判断收敛到一处入口。
+3. 后抽：只有出现第三个真实调用点才抽象；为假设中的未来需求预留接口是负债。
+4. 判断标准：改动后调用链更短、状态更少、读代码不需要跨文件跳转。
+
+## 性能优化
+1. 先测量：用日志/计时定位真实热点，不凭直觉改。
+2. 看复杂度：循环里做 IO、N+1 查询、重复序列化、无上限集合加载，通常比微优化收益大。
+3. 再缓存：缓存必须有失效策略与容量上限，否则换来的是脏数据。
+4. 最后并行：独立只读任务可并发（如 read/glob/grep 批量预取），写操作保持顺序。
+
+## 验证
+- 改动前后跑同一组测试与同一段基准，给出数字对比。
+- 简化不等于改行为：行为变化必须单独提交并说明。
+
+## 红线
+- 不为"可能以后要用"加参数、加接口、加兜底。
+- 不把删除必要校验当简化；边界仍要挡住。`,
+  },
+  {
+    name: "提交前自检与PR描述",
+    category: "研发编码",
+    desc: "提交代码、开 PR、请人 review 前使用：挑准最小验证集、写清改了什么与风险，避免把验证工作丢给评审。",
+    body: `# 提交前自检与 PR 描述
+
+## 提交前（最小充分验证）
+1. 用 pwsh 看改动范围：git status / git diff --stat，确认没有误改、没带密钥与临时文件。
+2. 构建：类型检查/编译必须 0 错误（本项目 npm run build）。
+3. 测试：跑覆盖本次改动的测试；交付类协议改动必须跑全链路（npm test）。
+4. 手工验证一条真实路径：改了什么就点一遍什么，确认不是"编译过了就能用"。
+5. 失败过的问题补一条能复现它的测试，再提交。
+
+## 提交粒度
+- 一个提交只做一件事；重构与功能改动分开，便于回滚。
+- 提交信息：type(scope): 祈使句摘要，正文写"为什么"。
+
+## PR 描述结构
+1. 目标：解决什么问题，用户可见的变化是什么。
+2. 改动：按模块列关键文件与行为变化，而不是罗列所有 diff。
+3. 验证：跑了哪些命令、结果如何、有没有手工验证。
+4. 风险与回滚：影响面、兼容性、回滚方式。
+5. 未做与后续：明确边界，避免评审猜。
+
+## 红线
+- 不说"已测试"却不写跑了什么。
+- 不把未通过的检查藏在描述末尾；失败要显式说明原因。`,
+  },
+  {
+    name: "文档翻译与双语对齐",
+    category: "写作与内容",
+    desc: "把文档、界面文案、README 翻译成另一种语言或做双语同步时使用：保结构、锁术语、按段核对，避免机翻腔。",
+    body: `# 文档翻译与双语对齐
+
+## 流程
+1. 定范围：是新增译文，还是原文改动后的增量同步？增量只改对应段落，不整篇重译。
+2. 锁术语：先列本文档高频术语表（如 agent/工具/会话/上下文），全文统一；未确定的术语保留英文并标注。
+3. 逐段处理：读一段 → 用目标语言重写 → 对照原文核对，不逐句直译。
+4. 结构对齐：标题层级、列表项数、表格行列、代码块内容保持一一对应；代码与命令原样保留。
+5. 通读成品：脱离原文单独读一遍，改掉只有对照才顺的句子。
+
+## 质量检查
+- 没有增删信息；数字、单位、版本号、链接一致。
+- 专有名词与产品名不翻译；界面文案与代码里的字符串保持一致。
+- 中文避免长定语堆叠；英文避免中式语序。
+- 命令、路径、API 名称保持原样，不翻译。
+
+## 交付
+- 双语文件成对更新，不漏一侧。
+- 说明改动范围（哪些段落更新、术语如何定），便于复核。`,
+  },
+  {
+    name: "Office 文档处理要点",
+    category: "办公效率",
+    desc: "读写 Word/Excel/PPT/PDF、或需要保留原格式修改时使用：工具选择、格式陷阱与校验方式。",
+    body: `# Office 文档处理要点
+
+## 工具选择
+- 新建：Word 用 doc_create，Excel 用 xlsx_create，PPT 用 ppt_create（先 3-5 页框架，再 ppt_add_slide 少量追加）。
+- 读取：直接用 read（.docx/.xlsx/.pptx/.pdf 都会提取成文本）；图片与扫描件用 read_image。
+- 修改已有文件：office_edit 按 find/replace 或 sheet+cell 精确改，保留原格式；不要整篇重写覆盖用户原稿。
+- 交付：完成后用 present 声明文件，用户可直接打开。
+
+## 常见陷阱
+- Word：改文字走文本节点替换；直接赋整段文本会丢字体格式。中日韩文本需要同时设置东亚字体。
+- PPT：生成的文字可能超出文本框，重要页面建议读回或渲染检查；一次追加页数过多容易被输出上限截断。
+- Excel：公式写入时没有缓存值，需在 Excel 中打开才计算；整表覆盖会丢掉其他工作表、公式与格式。
+- 老格式 .doc/.ppt/.xls 不能直接编辑，先用 pwsh 调用 Office 或转换工具转成新格式。
+- PDF 无文本层（扫描件）无法提取文字，改用 read_image 识别。
+
+## 交付前自检
+1. 文件确实存在且能被 read 读回关键内容。
+2. 页数/行数/关键字段与需求一致。
+3. 不覆盖用户原文件，除非用户明确要求替换。`,
   },
 ];

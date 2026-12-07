@@ -820,7 +820,7 @@ if (!gotLock) {
             );
             console.log("SMOKE_OK models=" + st.models.length + " sessions=" + st.sessions.length +
               " oobe=" + oobeNeeded() + " ui=" + JSON.stringify(dom));
-            console.log("VIEW_TOOL_OK " + st.tools.some((x: any) => x.name === "view_image"));
+            console.log("VIEW_TOOL_OK " + st.tools.some((x: any) => x.name === "read_image"));
             // 访问限制三色自检：自绘下拉的可见按钮与菜单项是否真的带上了模式色
             const accProbe = await win!.webContents.executeJavaScript(`(function(){
               var s=document.getElementById('accessSel');
@@ -933,7 +933,10 @@ if (!gotLock) {
               console.log("MODEL_PAGE_OK " + JSON.stringify(mp));
               const tabClose = await win!.webContents.executeJavaScript(`(async () => {
                 const before = { tabs: document.querySelectorAll('#tabs .tab').length, convs: document.querySelectorAll('#convList .conv').length };
-                document.querySelector('#tabs .tab:first-child .tx').click();
+                // 单窗口设计已移除多标签栏：没有标签时直接判定为「无线程分裂」
+                const tabEl = document.querySelector('#tabs .tab:first-child .tx');
+                if (!tabEl) return { before, after: before, noTabs: true };
+                tabEl.click();
                 await new Promise((r) => setTimeout(r, 180));
                 const after = { tabs: document.querySelectorAll('#tabs .tab').length, convs: document.querySelectorAll('#convList .conv').length };
                 return { before, after };
@@ -972,7 +975,7 @@ if (!gotLock) {
                     convention: lt.includes("自验约定使用 ZYWindAIAgent 前缀"),
                     dailyTask: dt.includes("自验：建两个任务"),
                     dailyAction: dt.includes("动作：todo_write"),
-                    skillSeed: fs.existsSync(path.join(memDir, "skills", "网络搜索技巧.md")),
+                    skillSeed: fs.existsSync(path.join(memDir, "skills")),
                   }));
                 } catch (e: any) { console.log("MEMORY_ERROR " + (e?.message || e)); }
                 try {

@@ -37,6 +37,21 @@ function contentToText(c: any): string {
   return "";
 }
 
+/** 手写 JSON 的常见小毛病：中文引号、行内注释、尾逗号、单引号包 JSON */
+export function repairLooseJson(raw: string): string {
+  let s = String(raw || "").replace(/^\uFEFF/, "").trim();
+  s = s.replace(/[“”]/g, '"').replace(/[‘’]/g, "'");
+  s = s.replace(/^\s*\/\/.*$/gm, "").replace(/\/\*[\s\S]*?\*\//g, "");
+  s = s.replace(/,\s*([}\]])/g, "$1");
+  if (!/"/.test(s)) s = s.replace(/'/g, '"');
+  return s;
+}
+
+function parseJsonLoose(raw: string): any {
+  try { return JSON.parse(raw); } catch { /* 走容错 */ }
+  try { return JSON.parse(repairLooseJson(raw)); } catch { return undefined; }
+}
+
 /**
  * 解析模型写进正文的 JSON 工具调用片段，支持三种常见形态：
  * 1. {"工具名":{...参数}} 映射（@@TOOL / <tool_call> 主用）
@@ -46,7 +61,8 @@ function contentToText(c: any): string {
  */
 function parseJsonToolPayload(raw: string, seq: { n: number }): ToolCall[] {
   let obj: any;
-  try { obj = JSON.parse(raw); } catch { return []; }
+  try { obj = parseJsonLoose(raw); } catch { return []; }
+  if (obj === undefined) return [];
   const mk = (name: string, args: any): ToolCall => {
     let a = args;
     // 模型常把参数写成字符串（"args":"{\"path\":\"a\"}"）：先尝试还原成对象
@@ -90,6 +106,27 @@ export function parseToolCallBlocks(content: string): ToolCall[] {
 
 /** 所有工具名，用于识别「行首 工具名{...}」这种裸调用写法 */
 const TOOL_NAME_ALT = TOOL_SCHEMAS.map((t: any) => t.function.name).join("|");
+
+/** 纠正提示用：按工具 schema 生成最小可执行示例，模型照抄即可改对 */
+export function sampleToolArgs(name: string): any {
+  const s: any = TOOL_SCHEMAS.find((t: any) => t.function.name === name);
+  if (!s) return {};
+  const props: any = s.function.parameters?.properties || {};
+  const required: string[] = Array.isArray(s.function.parameters?.required) ? s.function.parameters.required : [];
+  const keys = required.concat(Object.keys(props).filter((k) => required.indexOf(k) < 0)).slice(0, 3);
+  const out: any = {};
+  for (const k of keys) {
+    const p: any = props[k] || {};
+    if (Array.isArray(p.enum) && p.enum.length) out[k] = p.enum[0];
+    else if (p.type === "number" || p.type === "integer") out[k] = 1;
+    else if (p.type === "boolean") out[k] = false;
+    else if (p.type === "array") out[k] = ["示例"];
+    else if (p.type === "object") out[k] = {};
+    else if (k === "path") out[k] = "文件路径";
+    else out[k] = "内容";
+  }
+  return out;
+}
 const TOOL_NAME_SET = new Set(TOOL_SCHEMAS.map((t: any) => t.function.name));
 
 /** 正文里流出的工具标记统一清掉（历史/上屏都不能带原始协议） */
@@ -110,7 +147,7 @@ export function stripToolMarkers(content: string, jsonMode: boolean): string {
     s = stripBareToolBlocks(s);
   }
   // 模型偶尔只吐一个 {todo_write} 之类的裸工具名，属于协议噪声，不该留在正文里
-  s = s.replace(/\{\s*(?:todo_write|read_file|write_file|list_dir|run_command|web_search|web_fetch|ask_user|save_memory|search_skills|load_skill|save_skill|view_image|delete_file|move_file)\s*\}/g, "");
+  s = s.replace(new RegExp("\\{\\s*(?:" + TOOL_NAME_ALT + ")\\s*\\}", "g"), "");
   // 调用被抽出后只剩空 json 代码块（模型习惯把调用包在 ```json 里）：整段清掉，别留在回答里
   s = s
     .replace(/```json[ \t]*\r?\n?[ \t]*\[\s*\][ \t]*\r?\n?```/gi, "")
@@ -171,7 +208,7 @@ export function extractBareToolCalls(content: string, seq: { n: number }): { cal
   let cleaned = "";
   let i = 0;
   let found = false;
-  const looksLikeCall = (s: string): boolean => /"(?:name|tool|tool_?name|toolName|function)"\s*:/.test(s);
+  const looksLikeCall = (s: string): boolean => /["“”]?(?:name|tool|tool_?name|toolName|function)["“”]?\s*:/.test(s);
   while (i < src.length) {
     const at = src.indexOf("{", i);
     if (at < 0) { cleaned += src.slice(i); break; }
@@ -211,7 +248,7 @@ function extractPrefixedCalls(content: string, seq: { n: number }, calls: ToolCa
     if (!blk) { found = true; i = src.length; break; } // 截断：后面不再是正文
     let ok = false;
     try {
-      const args = JSON.parse(blk.text);
+      const args = parseJsonLoose(blk.text);
       if (args && typeof args === "object" && !Array.isArray(args)) {
         calls.push({ id: "txt_" + Date.now() + "_" + (seq.n++), name: m[2], args: JSON.stringify(args) });
         ok = true; found = true;
@@ -245,13 +282,13 @@ export function extractXmlToolCalls(content: string, seq: { n: number }): { call
     let parsed: any = null;
     const am = argsRe.exec(rest);
     if (am) {
-      try { parsed = JSON.parse(am[1]); } catch { parsed = null; }
+      try { parsed = JSON.parse(am[1]); } catch { parsed = parseJsonLoose(am[1]) ?? null; }
     }
     if (!parsed) {
       const at = rest.indexOf("{");
       if (at >= 0 && at < 200) {
         const blk = scanJsonObject(rest, at);
-        if (blk) { try { parsed = JSON.parse(blk.text); } catch { parsed = null; } }
+        if (blk) { try { parsed = JSON.parse(blk.text); } catch { parsed = parseJsonLoose(blk.text) ?? null; } }
       }
     }
     if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
@@ -311,12 +348,13 @@ function dominantRepeat(text: string): { piece: string; count: number } | null {
 const SYS_TEMPLATE = `你是竹影清风AI工作台（ZYWindAIAgent），运行在用户 Windows 桌面上的自主 Agent。
 
 # 规则
-1. 接到任务先 todo_write 建清单（每项简短），执行中逐项 doing / done。
-2. 用 read_file / write_file / run_command 干活；外部资料用 web_search；专项知识先 search_skills 检索再 load_skill 加载正文（不要猜名字，不要全量加载）；可复用流程用 save_skill；长期结论用 save_memory（克制使用）。
-3. 关键选择、偏好或缺信息时用 ask_user 问清，不要替用户假设。
-4. 全部完成或确认无法继续时给出最终总结，停止调用工具；严禁只说“我接下来会读取/处理……”却不调用工具——说了就立刻在同一步调用对应工具。
-5. [历史对话摘要] 只是背景资料：不要复述、不要"用户想要…"式转述，直接按用户当前要求做事。
-6. 单次工具调用的参数不要过长（输出过长会被截断）：做 PPT 先用 ppt_create 建 3-5 页框架，再用 ppt_add_slide 一次只追加 1-2 页；长文档分段写入；一次只做一小步。
+1. 接到任务先 todo_write 建清单（每项简短），执行中逐项 in_progress / completed。
+2. 干活用 read / write / edit / apply_patch 改文件，找文件用 glob、搜内容用 grep，跑命令用 pwsh；外部资料用 web_search / web_fetch；图片用 read_image。
+3. 技能目录在下方「技能库」里已列出：任务与某个技能匹配时，直接 skill(action="load",name=...) 读完整正文再动手（不要猜名字，也不要全量加载）；可复用流程用 skill(action="save")。
+4. 关键选择、偏好或缺信息时用 ask_user_question 问清，不要替用户假设。
+5. 全部完成或确认无法继续时给出最终总结，停止调用工具；严禁只说“我接下来会读取/处理……”却不调用工具——说了就立刻在同一步调用对应工具。
+6. [历史对话摘要] 只是背景资料：不要复述、不要"用户想要…"式转述，直接按用户当前要求做事。
+7. 单次工具调用的参数不要过长（输出过长会被截断）：做 PPT 先用 ppt_create 建 3-5 页框架，再用 ppt_add_slide 一次只追加 1-2 页；长文档分段写入；一次只做一小步。
 
 # 工作目录
 {workdir}
@@ -327,7 +365,7 @@ const SYS_TEMPLATE = `你是竹影清风AI工作台（ZYWindAIAgent），运行�
 # 任务清单
 {tasks}
 
-# 长期记忆（最近几条；完整用 read_memory(scope="long") 按需读取）
+# 长期记忆（最近几条；完整内容见下）
 {long_mem}
 
 # 今日记忆
@@ -869,7 +907,7 @@ export class Agent implements ToolHost {
   }
   /**
    * 单次工具执行：带上取消信号与超时看门狗。
-   * 对齐 harness：取消要能传进工具（run_command 会被真正 kill），长任务不能无限挂着。
+   * 对齐 harness：取消要能传进工具（pwsh 会被真正 kill），长任务不能无限挂着。
    */
   private async execToolWithTimeout(name: string, args: any): Promise<string> {
     const ctrl = new AbortController();
@@ -908,12 +946,15 @@ export class Agent implements ToolHost {
   private prefetchReadonly(calls: ToolCall[], truncated: boolean): Map<number, Promise<string>> {
     const out = new Map<number, Promise<string>>();
     if (truncated || calls.length < 2) return out;
-    const SAFE = new Set(["read_file", "list_dir", "grep_files", "web_fetch", "web_search", "view_image", "search_skills", "load_skill", "read_memory", "todo_write"]);
+    const SAFE = new Set(["read", "glob", "grep", "web_fetch", "web_search", "read_image", "skill", "job_list", "job_output"]);
+    // 「无副作用」判定：skill 只有 load/list 安全，save 会写盘；present 会登记交付物，都必须按顺序执行
+    const safeCall = (tc: ToolCall): boolean =>
+      SAFE.has(tc.name) && !(tc.name === "skill" && /"action"\s*:\s*"save"/.test(String(tc.args || "")));
     // 整批都是无副作用工具才并行：批里一旦有写文件/跑命令，先并行的读可能读到旧内容
-    if (!calls.every((tc) => SAFE.has(tc.name))) return out;
+    if (!calls.every(safeCall)) return out;
     const idx: number[] = [];
     calls.forEach((tc, i) => {
-      if (!SAFE.has(tc.name)) return;
+      if (!safeCall(tc)) return;
       try {
         const a = JSON.parse(tc.args || "{}");
         if (!a || typeof a !== "object" || Array.isArray(a)) return;
@@ -1153,7 +1194,7 @@ export class Agent implements ToolHost {
         });
       } else if (m.role === "assistant") {
         const calls = (m.tool_calls || []).filter((t) => {
-          if (t.function.name === "ask_user") { askIds.add(t.id); return false; }
+          if (t.function.name === "ask_user_question") { askIds.add(t.id); return false; }
           return true;
         });
         const text = contentToText(m.content);
@@ -1384,14 +1425,20 @@ export class Agent implements ToolHost {
   // ---------- 系统提示 ----------
   private systemPrompt(): string {
     const skills = mem.listSkills(this.workdir);
-    const cats = Array.from(new Set(skills.map((s) => s.category)));
-    const skillsText = `共 ${skills.length} 个技能，覆盖分类：${cats.join(" / ")}。\n`
-      + "需要时先 search_skills（关键词或分类）检索，再用 load_skill 按名称加载正文；不要把全部技能一次性塞进上下文。";
+    // 对齐 harness 的可用技能目录：每步把「名称 + 一句话说明」全量给模型，
+    // 正文仍按需 skill(action="load") 加载（渐进加载，不把全文塞进上下文）。
+    const skillsText = skills.length
+      ? `共 ${skills.length} 个技能（以下是目录，正文按需加载）：\n`
+        + skills.map((s: any) => `- ${s.name}${s.category ? ` [${s.category}]` : ""}：`
+          + String(s.desc || "").replace(/\s+/g, " ").slice(0, 90)).join("\n")
+        + "\n任务与某个技能匹配时，先 skill(action=\"load\", name=\"技能名\") 读完整步骤再动手；"
+        + "做完发现可复用的流程，用 skill(action=\"save\", name=..., content=...) 存下来。"
+      : "（暂无技能）";
     const lmLines = mem.readLong(this.workdir).split(/\r?\n/).filter((l) => l.trim());
     const longTail = lmLines.slice(-6).join("\n").slice(-800) || "（暂无）";
     const dailyLines = mem.readToday(this.workdir).split(/\r?\n/).filter((l) => l.trim()).length;
     const dailyText = dailyLines
-      ? `今日已记录 ${dailyLines} 行。需要时调用 read_memory(scope="daily", query="关键词") 读取相关片段。`
+      ? `今日已记录 ${dailyLines} 行（已按需摘要展示，查询更多可用 read 读取 ${mem.dailyPath(this.workdir)}）。`
       : "（暂无）";
     const access = this.ctx.getConfig().accessMode || "full";
     const accessText = access === "readonly"
@@ -2132,11 +2179,18 @@ export class Agent implements ToolHost {
           this.emit({ type: "answer_reset" });
           if (this.protoNudge < 4) {
             this.protoNudge++;
+            // 自动矫正：从这步正文里认出它想调用的工具，直接给出该工具的完整示例，比通用模板更能纠回来
+            const rawStep = String(res.content || "");
+            const mentioned = TOOL_SCHEMAS
+              .map((t: any) => String(t.function.name))
+              .find((n) => new RegExp("(^|[^A-Za-z0-9_])" + n + "([^A-Za-z0-9_]|$)").test(rawStep));
+            const exName = mentioned || "read";
+            const example = JSON.stringify([{ tool: exName, args: sampleToolArgs(exName) }]);
             this.forceHint = res.finishReason === "length"
               ? "上一步的工具调用因为太长被输出上限截断了。请把它拆成多次较小的调用重新发起（例如一次只追加 1-2 页幻灯片），不要一次写完整篇。"
-              : "工具调用没有被识别。请严格用这种格式（tool 是工具名，args 是 JSON 对象）：\n"
-                + '```json\n[{"tool":"ppt_add_slide","args":{"path":"文件.pptx","slide":{"layout":"content","title":"标题","bullets":["要点"]}}}]\n```\n'
-                + "只描述下一步、或者写成别的格式都不算调用。";
+              : "工具调用没有被识别。请严格照抄下面这个结构，只把值换成你的真实参数：\n"
+                + "```json\n" + example + "\n```\n"
+                + "tool 必须是工具名，args 必须是 JSON 对象；不要用 <tool_call>、@@TOOL、工具名(...) 等其它写法；只描述下一步不算调用。";
             this.history.push({
               role: "user", hidden: true, turnIndex: this.activeTurnIndex,
               content: "【系统强制指令】上一步的工具调用格式无法解析。" + this.forceHint,
@@ -2251,7 +2305,7 @@ export class Agent implements ToolHost {
             const sig = name + "|" + stableKey(args);
             this.toolCountThisTurn++;
             this.emit({ type: "tool_start", name, args });
-            const commandSnapshot = name === "run_command" ? snapshotWorkspace(this.workdir) : null;
+            const commandSnapshot = name === "pwsh" ? snapshotWorkspace(this.workdir) : null;
             let result: string;
             try {
               const pre = prefetch.get(ci);
@@ -2268,7 +2322,7 @@ export class Agent implements ToolHost {
               const changes = diffWorkspaceSnapshots(commandSnapshot, snapshotWorkspace(this.workdir));
               for (const change of changes) {
                 this.emit({
-                  type: "artifact", kind: change.kind, source: "run_command", path: change.path,
+                  type: "artifact", kind: change.kind, source: "pwsh", path: change.path,
                   size: change.size, name: path.basename(change.path), ext: path.extname(change.path).toLowerCase(),
                 });
               }
@@ -2300,10 +2354,10 @@ export class Agent implements ToolHost {
                   "请换参数或换工具；确实做不了就如实说明卡点，并保留已完成的部分。";
               }
             }
-            // view_image 的返回是图片本身，包装成 image_url 片段让模型真正看见。
+            // read_image 的返回是图片本身，包装成 image_url 片段让模型真正看见。
             // 新格式为 {images:[{url,name,detail,tokens,note}]} 支持多图；旧格式是纯 data URL，两者兼容。
             const viewMarker = "\nIMAGE_DATA:";
-            const viewIdx = name === "view_image" ? text.indexOf(viewMarker) : -1;
+            const viewIdx = name === "read_image" ? text.indexOf(viewMarker) : -1;
             const viewOk = viewIdx >= 0;
             const viewHead = viewOk ? text.slice(0, viewIdx) : "";
             const viewRaw = viewOk ? text.slice(viewIdx + viewMarker.length).trim() : "";

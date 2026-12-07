@@ -98,6 +98,8 @@ const ICON = {
 let curTurn: HTMLDivElement | null = null;
 let curAnswer: HTMLDivElement | null = null;
 let answerText = "";
+/** 流里出现工具调用 JSON（还没解析执行）时停止上屏：卡片由 tool_start 事件立即展示，正文不留代码块 */
+let suppressStream = false;
 let curThinkAct: HTMLDivElement | null = null;
 let thinkStart = 0;
 let turnStart = 0;
@@ -1215,6 +1217,7 @@ function startTurn(startedAt?: number): void {
   void startedAt; // 基准一律取事件到达时刻（主进程时钟与渲染层同机，到达即开始）
   lastEvtAt = Date.now();
   slowNoticeShown = false;
+  suppressStream = false;
   // 上一回合若因事件丢失没走到 run_done，先补收尾，避免残留「执行中」假状态与错乱计时
   if (curTurn) {
     clearInterval(turnTimer);
@@ -1247,18 +1250,35 @@ function startTurn(startedAt?: number): void {
   scrollEnd();
 }
 function actMeta(name: string, args: any): { icon: string; labelKey: string; target: string } {
+  const base = (v: any) => String(v || "").split(/[\\/]/).pop() || String(v || "");
   switch (name) {
-    case "run_command": return { icon: ICON.run, labelKey: "actRun", target: String(args.command || "").split("\n")[0].slice(0, 70) };
-    case "read_file": return { icon: ICON.file, labelKey: "actRead", target: String(args.path || "").split(/[\\/]/).pop() || String(args.path || "") };
-    case "view_image": return { icon: ICON.image, labelKey: "actViewImage", target: String(args.path || "").split(/[\\/]/).pop() || String(args.path || "") };
-    case "write_file": return { icon: ICON.write, labelKey: "actWrite", target: String(args.path || "").split(/[\\/]/).pop() || String(args.path || "") };
+    case "pwsh": return { icon: ICON.run, labelKey: "actRun", target: String(args.command || "").split("\n")[0].slice(0, 70) };
+    case "read": return { icon: ICON.file, labelKey: "actRead", target: base(args.file_path) };
+    case "read_image": return { icon: ICON.image, labelKey: "actViewImage", target: base(args.file_path) };
+    case "write": return { icon: ICON.write, labelKey: "actWrite", target: base(args.file_path) };
+    case "edit": return { icon: ICON.write, labelKey: "actWriteReplace", target: base(args.file_path) };
+    case "apply_patch": return { icon: ICON.write, labelKey: "actPatch", target: "" };
+    case "glob": return { icon: ICON.search, labelKey: "actGlob", target: String(args.pattern || "") };
+    case "grep": return { icon: ICON.search, labelKey: "actGrep", target: String(args.pattern || "") };
     case "web_search": return { icon: ICON.search, labelKey: "actSearchTool", target: String(args.query || "").slice(0, 70) };
-    case "search_skills": return { icon: ICON.search, labelKey: "actSkillSearch", target: String(args.query || args.category || "") };
-    case "load_skill": return { icon: ICON.skill, labelKey: "actSkill", target: String(args.name || "") };
-    case "save_skill": return { icon: ICON.skill, labelKey: "actSkillSave", target: String(args.name || "") };
-    case "read_memory": return { icon: ICON.memory, labelKey: "actMemoryRead", target: String(args.query || (args.scope === "daily" ? "今日" : "长期")) };
-    case "save_memory": return { icon: ICON.memory, labelKey: "actMemory", target: String(args.content || "").slice(0, 50) };
-    case "todo_write": return { icon: ICON.todo, labelKey: "actTodo", target: (Array.isArray(args.tasks) ? args.tasks.length : 0) + " " + t("statSteps") };
+    case "web_fetch": return { icon: ICON.search, labelKey: "actFetch", target: String(args.url || "").slice(0, 70) };
+    case "job_list":
+    case "job_output":
+    case "job_kill": return { icon: ICON.run, labelKey: "actJob", target: String(args.job_id || "") };
+    case "skill": {
+      const a = String(args.action || "list");
+      if (a === "save") return { icon: ICON.skill, labelKey: "actSkillSave", target: String(args.name || "") };
+      if (a === "load") return { icon: ICON.skill, labelKey: "actSkill", target: String(args.name || "") };
+      return { icon: ICON.skill, labelKey: "actSkillSearch", target: "" };
+    }
+    case "todo_write": return { icon: ICON.todo, labelKey: "actTodo", target: (Array.isArray(args.todos) ? args.todos.length : 0) + " " + t("statSteps") };
+    case "ask_user_question": return { icon: ICON.steps, labelKey: "actAsk", target: "" };
+    case "present": return { icon: ICON.file, labelKey: "actPresent", target: (Array.isArray(args.files) ? args.files.length : 0) + " " + t("statSteps") };
+    case "office_edit": return { icon: ICON.write, labelKey: "actOffice", target: base(args.path) };
+    case "ppt_create":
+    case "ppt_add_slide": return { icon: ICON.write, labelKey: "actPpt", target: base(args.path) };
+    case "doc_create": return { icon: ICON.write, labelKey: "actDoc", target: base(args.path) };
+    case "xlsx_create": return { icon: ICON.write, labelKey: "actSheet", target: base(args.path) };
     default: return { icon: ICON.steps, labelKey: "actArtifact", target: name };
   }
 }
@@ -1273,11 +1293,12 @@ function addAct(icon: string, labelKey: string, target: string, live: boolean): 
   d.innerHTML =
     '<div class="act-head">' + icon +
     '<span class="act-name" data-lang-key="' + labelKey + '"></span>' +
-    '<span class="act-target"></span><span class="sp"></span>' +
+    '<span class="act-target"></span><span class="act-live"></span><span class="sp"></span>' +
     (live ? '<span class="spin"></span>' : '') + '<span class="chev">›</span></div>' +
     '<div class="act-body"></div>';
   (d.querySelector(".act-name") as HTMLElement).textContent = t(labelKey);
   (d.querySelector(".act-target") as HTMLElement).textContent = target;
+  if (live) (d.querySelector(".act-live") as HTMLElement).textContent = t("actRunning");
   (d.querySelector(".act-head") as HTMLElement).addEventListener("click", () => d.classList.toggle("open"));
   body.appendChild(d);
   scrollEnd();
@@ -1294,7 +1315,10 @@ function actBadge(head: HTMLElement, text: string, cls: string): void {
   const b = document.createElement("span");
   b.className = "badge " + cls;
   b.textContent = text;
-  head.querySelector(".sp")!.before(b);
+  // 顺序：写文件 +147 -122（AI调用完成）——徽标加在状态文字前面
+  const live = head.querySelector(".act-live");
+  if (live) live.before(b);
+  else head.querySelector(".sp")?.before(b);
 }
 function actSection(labelKey: string, value: string, cls = "pre"): HTMLElement {
   const wrap = document.createElement("div");
@@ -1311,13 +1335,13 @@ function fillAct(d: HTMLDivElement | null, ok: boolean, preview: string, live = 
   if (!d) return;
   const head = d.querySelector(".act-head") as HTMLElement;
   head.querySelector(".spin")?.remove();
+  const liveEl = head.querySelector(".act-live") as HTMLElement | null;
+  if (liveEl) liveEl.textContent = ok ? t("actDone") : t("actFailed");
   if (meta?.kind === "edit" && live) {
     actBadge(head, "+" + (meta.added || 0), "add");
     actBadge(head, "-" + (meta.removed || 0), "del");
   } else if (meta?.kind === "command" && live) {
     actBadge(head, "exit " + meta.exitCode, meta.exitCode === 0 ? "exit-ok" : "err");
-  } else if (live) {
-    actBadge(head, ok ? t("done") : t("failed"), ok ? "" : "err");
   }
   if (!ok) d.classList.add("has-error");
   const body = d.querySelector(".act-body") as HTMLElement;
@@ -1407,10 +1431,37 @@ function ensureAnswer(): void {
   curAnswer.className = "answer";
   (curTurn.querySelector(".turn-body") as HTMLElement).appendChild(curAnswer);
 }
+/** 找到流式正文里工具调用 JSON 的起点（返回 -1 表示没有） */
+function findToolJsonStart(s: string): number {
+  const pats = [
+    /<\s*tool_?call/i,
+    /@@TOOL/,
+    /```(?:json|JSON)?[^\n]*\n\s*\[\s*\{/,
+    /\[\s*\{\s*"(?:tool|tool_name|toolName)"\s*:/,
+    /^\s*\{\s*"(?:tool|tool_name|toolName)"\s*:/m,
+  ];
+  for (const re of pats) {
+    const m = re.exec(s);
+    if (m) return m.index;
+  }
+  return -1;
+}
 function appendAnswer(txt: string): void {
   if (!curTurn) startTurn();
   ensureAnswer();
+  if (suppressStream) { answerText = ""; return; }
   answerText += txt;
+  const cut = findToolJsonStart(answerText);
+  if (cut >= 0) {
+    // 工具调用已经开始输出：立刻停流，保留调用前的说明文字，代码块不上屏
+    const keep = answerText.slice(0, cut).trim();
+    answerText = keep;
+    suppressStream = true;
+    renderPending = false;
+    if (curAnswer) curAnswer.innerHTML = keep ? renderMarkdown(keep) : "";
+    if (keep) scrollEnd();
+    return;
+  }
   scheduleAnswer();
 }
 function currentModelLabel(): string {
@@ -1754,7 +1805,7 @@ function openBgListModal(): void {
     if (!bgTasks.length) {
       const d = document.createElement("div");
       d.className = "bg-empty";
-      d.textContent = "暂无后台任务；让 AI 用 bg_task 工具跑长命令，这里会实时显示进度";
+      d.textContent = "暂无后台任务；让 AI 用 pwsh 后台模式跑长命令，这里会实时显示进度";
       body.appendChild(d);
       return;
     }
@@ -2014,7 +2065,7 @@ function sanitizeReplayText(v: any): string {
     .replace(/<\/?\s*tool[_-]?call[^>]*>/gi, "")
     .replace(/```json[ \t]*\r?\n?[ \t]*\[\s*\][ \t]*\r?\n?```/gi, "")
     .replace(/@@TOOL\{[\s\S]*?\}@@/g, "")
-    .replace(/\{\s*(?:todo_write|read_file|write_file|list_dir|run_command|web_search|web_fetch|ask_user|save_memory|search_skills|load_skill|save_skill|view_image|delete_file|move_file)\s*\}/g, "")
+    .replace(/\{\s*(?:read|write|edit|apply_patch|glob|grep|pwsh|job_list|job_output|job_kill|todo_write|ask_user_question|web_search|web_fetch|read_image|present|skill|office_edit|ppt_create|ppt_add_slide|doc_create|xlsx_create)\s*\}/g, "")
     .trim();
 }
 /** 历史恢复：模型切换 / 压缩 / 系统提示 */
@@ -2271,6 +2322,7 @@ window.agent.onEvent((e: any) => {
     // 失败的模型尝试被丢弃：重试前清空当前回答与思考块，避免两段内容拼在一起
     case "answer_reset":
       answerText = "";
+      suppressStream = false;
       renderPending = false;
       if (curAnswer) curAnswer.innerHTML = "";
       closeThink();
@@ -2278,8 +2330,8 @@ window.agent.onEvent((e: any) => {
     case "think": thinkAppend(e.text); break;
     case "tool_start": {
       closeThink();
-      // ask_user 在对话里用专门的提问步骤卡片展示，不再显示成普通工具动作行
-      if (e.name === "ask_user") {
+      // ask_user_question 在对话里用专门的提问步骤卡片展示，不再显示成普通工具动作行
+      if (e.name === "ask_user_question") {
         pendingToolActs.push(null as any);
         break;
       }

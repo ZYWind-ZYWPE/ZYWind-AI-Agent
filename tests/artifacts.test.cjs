@@ -119,7 +119,7 @@ test("artifact records persist with the session", () => {
       added: 3,
       removed: 1,
       mode: "replace",
-      source: "write_file",
+      source: "write",
       createdAt: Date.now(),
     });
     saveSession(base, session);

@@ -29,14 +29,14 @@ function stdoutOf(result) {
   return match[1].trim();
 }
 
-test("run_command 的工具 schema 保持 command 必填并新增可选 stdin", () => {
-  const schema = TOOL_SCHEMAS.find((item) => item.function.name === "run_command");
+test("pwsh 的工具 schema 保持 command 必填并新增可选 stdin", () => {
+  const schema = TOOL_SCHEMAS.find((item) => item.function.name === "pwsh");
   assert.ok(schema);
   assert.deepEqual(schema.function.parameters.required, ["command"]);
   assert.equal(schema.function.parameters.properties.stdin.type, "string");
 });
 
-test("run_command 将多行 UTF-8 stdin 原样传给子进程", async () => {
+test("pwsh 将多行 UTF-8 stdin 原样传给子进程", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zywindaiagent-stdin-"));
   const script = path.join(dir, "read-stdin.cjs");
   fs.writeFileSync(script, [
@@ -47,7 +47,7 @@ test("run_command 将多行 UTF-8 stdin 原样传给子进程", async () => {
   ].join("\n"), "utf-8");
 
   const input = "第一行\r\n第二行\n第三行";
-  const result = await executeTool(makeHost(dir, dir), "run_command", {
+  const result = await executeTool(makeHost(dir, dir), "pwsh", {
     command: `"${process.execPath}" "${script}"`,
     stdin: input,
   });
@@ -59,7 +59,7 @@ test("run_command 将多行 UTF-8 stdin 原样传给子进程", async () => {
   assert.deepEqual(JSON.parse(stdoutOf(result)), { text: input });
 });
 
-test("run_command 未提供 stdin 时也会立即关闭输入流", async () => {
+test("pwsh 未提供 stdin 时也会立即关闭输入流", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zywindaiagent-stdin-"));
   const script = path.join(dir, "read-stdin.cjs");
   fs.writeFileSync(script, [
@@ -68,7 +68,7 @@ test("run_command 未提供 stdin 时也会立即关闭输入流", async () => {
     "process.stdin.on('end', () => console.log(JSON.stringify({ text })));",
   ].join("\n"), "utf-8");
 
-  const result = await executeTool(makeHost(dir, dir), "run_command", {
+  const result = await executeTool(makeHost(dir, dir), "pwsh", {
     command: `"${process.execPath}" "${script}"`,
   });
   const parsed = splitMeta(result);
@@ -77,9 +77,9 @@ test("run_command 未提供 stdin 时也会立即关闭输入流", async () => {
   assert.deepEqual(JSON.parse(stdoutOf(result)), { text: "" });
 });
 
-test("run_command 拒绝非字符串 stdin", async () => {
+test("pwsh 拒绝非字符串 stdin", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zywindaiagent-stdin-"));
-  const result = await executeTool(makeHost(dir, dir), "run_command", {
+  const result = await executeTool(makeHost(dir, dir), "pwsh", {
     command: "echo test",
     stdin: { text: "not supported" },
   });
@@ -88,7 +88,7 @@ test("run_command 拒绝非字符串 stdin", async () => {
   assert.match(parsed.text, /stdin|参数类型应为 string/);
 });
 
-test("run_command 允许空 stdin，并把它视为立即 EOF", async () => {
+test("pwsh 允许空 stdin，并把它视为立即 EOF", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zywindaiagent-stdin-"));
   const script = path.join(dir, "read-stdin.cjs");
   fs.writeFileSync(script, [
@@ -97,7 +97,7 @@ test("run_command 允许空 stdin，并把它视为立即 EOF", async () => {
     "process.stdin.on('end', () => console.log(JSON.stringify({ text })));",
   ].join("\n"), "utf-8");
 
-  const result = await executeTool(makeHost(dir, dir), "run_command", {
+  const result = await executeTool(makeHost(dir, dir), "pwsh", {
     command: `"${process.execPath}" "${script}"`,
     stdin: "",
   });
@@ -108,9 +108,9 @@ test("run_command 允许空 stdin，并把它视为立即 EOF", async () => {
   assert.deepEqual(JSON.parse(stdoutOf(result)), { text: "" });
 });
 
-test("run_command 在命令提前退出时忽略 stdin 的 EPIPE", async () => {
+test("pwsh 在命令提前退出时忽略 stdin 的 EPIPE", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zywindaiagent-stdin-"));
-  const result = await executeTool(makeHost(dir, dir), "run_command", {
+  const result = await executeTool(makeHost(dir, dir), "pwsh", {
     command: `"${process.execPath}" -e "process.exit(0)"`,
     stdin: "x".repeat(1024 * 1024),
   });
@@ -120,10 +120,10 @@ test("run_command 在命令提前退出时忽略 stdin 的 EPIPE", async () => {
   assert.equal(parsed.meta.error, undefined);
 });
 
-test("run_command 的审计日志不记录 stdin 原文", async () => {
+test("pwsh 的审计日志不记录 stdin 原文", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "zywindaiagent-stdin-"));
   const secret = "secret-token-line-1\nsecret-token-line-2";
-  await executeTool(makeHost(dir, dir), "run_command", {
+  await executeTool(makeHost(dir, dir), "pwsh", {
     command: "echo done",
     stdin: secret,
   });

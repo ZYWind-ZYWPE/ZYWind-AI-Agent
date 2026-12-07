@@ -96,14 +96,14 @@ export function prepareAttachments(workdir: string, inputs: AttachmentInput[] | 
   return out;
 }
 
-/** 附件信息写进用户消息正文，让模型知道路径并会用 read_file / view_image */
+/** 附件信息写进用户消息正文，让模型知道路径并会用 read / read_image */
 export function attachmentText(atts: Attachment[]): string {
   if (!atts.length) return "";
   const lines = atts.map((a) =>
     `- ${a.name}（${a.mime}，${Math.round(a.size / 1024)} KB）— ${a.path}` +
     (a.dataUrl
-      ? ` [图片已随消息发送（${a.visionInfo || "auto 精度"}）；需要放大小字/局部细节时用 view_image 的 crop 或 detail:"high"]`
-      : " [可用 read_file 读取内容]")
+      ? ` [图片已随消息发送（${a.visionInfo || "auto 精度"}）；需要看原图细节时用 read_image（detail:"high"）]`
+      : " [可用 read 读取内容]")
   );
   return "\n\n[用户上传的附件]\n" + lines.join("\n");
 }
