@@ -8,7 +8,8 @@ import type { ModelLibrary } from "./modelslib";
 import type { ArtifactRecord, AskStep, Attachment, AttachmentInput, ChatMsg, ContentPart, TaskItem, ToolCall, UiEvent, Usage } from "./types";
 import { chatStream, StreamToolFilter } from "./llm";
 import type { CloudAccount } from "./cloud";
-import { executeTool, splitMeta, TOOL_SCHEMAS, isToolDisabled, toolsTextPrompt, toolsView, type ToolHost } from "./tools";
+import { executeTool, splitMeta, TOOL_SCHEMAS, isToolDisabled, toolsTextPrompt, toolsView, compactToolSchemas, coreToolSchemas, type ToolHost } from "./tools";
+import { profileFor, type ModelProfile } from "./modelprofiles";
 import { BgTaskManager, bgNotifyText, type BgTaskInfo } from "./bgtasks";
 import { estimateTokens, resolveLimit, fmtK, guessContext, type LimitInfo } from "./context";
 import { prepareAttachments, attachmentText, imageParts } from "./attachments";
@@ -129,9 +130,72 @@ export function sampleToolArgs(name: string): any {
 }
 const TOOL_NAME_SET = new Set(TOOL_SCHEMAS.map((t: any) => t.function.name));
 
+/* ---------------- 占位参数守卫 ----------------
+ * 纠错提示里给的是「格式示例」，占位值就是「路径 / 内容 / 示例」。
+ * 弱模型会连占位值一起照抄并真的发过来 —— 一旦执行就会在工作目录里写出一个叫「路径」的垃圾文件、
+ * 或者用假内容覆盖真实文件，进而把整段对话带偏（历史上就是这样把会话带崩的）。
+ * 所以：有副作用的工具，关键字符串参数全是占位值时，一律拒绝执行并明确要求换成真实值。
+ */
+const PLACEHOLDER_VALUES = /^(路径|文件路径|内容|示例|样例|示例内容|待填写|待填|填写|字符串|值|xxx+|\.{3,}|…+|your[_-][\s\S]*|<[^>]*>)$/i;
+
+function isPlaceholderValue(v: unknown): boolean {
+  if (typeof v !== "string") return false;
+  const s = v.trim();
+  if (!s) return true;
+  return PLACEHOLDER_VALUES.test(s);
+}
+
+/** 有副作用的调用里，所有字符串参数都是占位值 → 判定为「照抄格式示例」 */
+export function looksLikePlaceholderCall(name: string, args: any): boolean {
+  if (!args || typeof args !== "object" || Array.isArray(args)) return false;
+  const guarded = new Set([
+    "write", "edit", "apply_patch", "pwsh", "read", "read_image",
+    "office_edit", "ppt_create", "ppt_add_slide", "doc_create", "xlsx_create",
+  ]);
+  if (!guarded.has(name)) return false;
+  const strs = Object.values(args).filter((v) => typeof v === "string") as string[];
+  if (!strs.length) return false;
+  return strs.every((v) => isPlaceholderValue(v));
+}
+
+
+/**
+ * 模型自己承认「看不到工具」的说法：这是「上游把 tools 丢了」最可靠的证据之一。
+ * 只在夹着 tools 原生调用的那一拍判定，命中后本线路改走文本协议，正常收尾回答不会命中。
+ */
+export const NO_TOOLS_RE = /(没有|无|不支持|无法(?:使用|调用|访问|直接))[^。！？\n]{0,24}(工具|函数|function|tool)|tools?[^.\n]{0,20}(?:not available|are disabled|unavailable)|(?:cannot|can't|unable to)[^.\n]{0,20}(?:use|call|access)[^.\n]{0,12}tools?|no (?:access to )?tools/i;
+
+/**
+ * Grok 系模型在拿不到原生 tools 时，会把调用意图写成一句英文「invoke tool X」。
+ * 这是平台侧丢 tools 留下的残渣：既不能当正文留给用户，也要算「调用失败」触发自愈。
+ */
+const INVOKE_TOOL_RE = /\binvoke[d]?\s+(?:the\s+)?(?:tool|function)s?\s+([A-Za-z_][A-Za-z0-9_]*)/i;
+
+/**
+ * 「这条线路自己死了」的报错：Step 双线路里某条上游被服务端标成 DEGRADED 会回
+ * 400「function cannot be invoked」。它长得像「不支持 function calling」，但其实是线路停用，
+ * 换线路就能救回来，绝不能因此把线路记成「不认原生工具调用」。
+ */
+export function isRouteDeadMsg(msg: string): boolean {
+  return /DEGRADED|function cannot be invoked|route\s+(?:is\s+)?(?:unavailable|disabled)|线路(?:不可用|已停用)/i.test(String(msg || ""));
+}
+
+/**
+ * 上游额度/限流：MiniMax 的「Token Plan 用量上限」会以 429 被服务端包成 502 回来，
+ * 界面上只会显示「云端模型暂时不可用（502）」，用户完全不知道发生了什么。
+ * 这类错误重试同一条线路毫无意义（要等额度恢复），必须冷却 + 换线路 + 说清原因。
+ */
+export function isUpstreamQuotaMsg(msg: string): boolean {
+  // 只认「硬性额度耗尽」的说法；普通的 429 限流仍按可重试处理（等一会儿就好）
+  return /用量上限|Token Plan|额度(?:已)?(?:用尽|用完|不足)|quota (?:exceeded|exhausted)|余额不足|超出配额/i.test(String(msg || ""));
+}
+
 /** 正文里流出的工具标记统一清掉（历史/上屏都不能带原始协议） */
 export function stripToolMarkers(content: string, jsonMode: boolean): string {
   let s = content
+    // 部分模型自带控制符（Qwen 实测会吐 <|message_model|>glob<|content_invoke_tool_json|>…<|end_message|>），
+    // 这些是上游协议碎片，绝不能出现在回答里
+    .replace(/<\|[^|<>]{1,40}\|>/g, "")
     .replace(/<tool[_-]?call[^>]*>[\s\S]*?<\/\s*tool[_-]?call\s*>/gi, "")
     .replace(/<\/?\s*tool[_-]?call[^>]*>/gi, "");
   // 另一类模型自带的伪 XML 协议：<toolName>x</toolName> / <toolArguments>{...}</toolArguments> / <toolData>
@@ -140,7 +204,9 @@ export function stripToolMarkers(content: string, jsonMode: boolean): string {
     .replace(/(^|\n|[。！？.!?；;])\s*[A-Za-z_]{0,12}Data>\s*[A-Za-z_][A-Za-z0-9_]*\s*(?:<\/\s*tool_?\s*name\s*>)?/gi, "$1")
     .replace(/<\/?tool_?(?:name|arguments?|args|data|input|callname|metadata|result)\b[^>]*>/gi, "")
     // 只剩一个孤零零的工具名（协议碎片），清掉
-    .replace(new RegExp("(^|\\n)[ \\t]*(?:" + TOOL_NAME_ALT + ")[ \\t]*(?=\\n|$)", "g"), "$1");
+    .replace(new RegExp("(^|\\n)[ \\t]*(?:" + TOOL_NAME_ALT + ")[ \\t]*(?=\\n|$)", "g"), "$1")
+    // 句末孤零零的工具名（清掉控制符后常剩下这样一句「我来帮你查找。glob」）
+    .replace(new RegExp("([\\n。！？.!?；;])[ \\t]*(?:" + TOOL_NAME_ALT + ")[ \\t]*(?=\\n|$)", "g"), "$1");
   if (jsonMode) {
     s = s.replace(/@@TOOL\{[\s\S]*?\}@@/g, "").replace(/@@TOOL[\s\S]*$/, "");
     // 模型漏掉 @@ 的裸 TOOL{...} / TOOL{...}@@：按花括号配对整段清掉（截断的连尾巴一起清）
@@ -148,6 +214,8 @@ export function stripToolMarkers(content: string, jsonMode: boolean): string {
   }
   // 模型偶尔只吐一个 {todo_write} 之类的裸工具名，属于协议噪声，不该留在正文里
   s = s.replace(new RegExp("\\{\\s*(?:" + TOOL_NAME_ALT + ")\\s*\\}", "g"), "");
+  // Grok 系「invoke tool X」整行残留：拿不到 tools 时它把调用写成一句英文，不能当回答展示
+  s = s.replace(/(^|\n)[ \t]*(?:please\s+)?invoke[d]?\s+(?:the\s+)?(?:tool|function)s?\s+[A-Za-z_][A-Za-z0-9_]*[.。]?[ \t]*(?=\n|$)/gi, "$1");
   // 调用被抽出后只剩空 json 代码块（模型习惯把调用包在 ```json 里）：整段清掉，别留在回答里
   s = s
     .replace(/```json[ \t]*\r?\n?[ \t]*\[\s*\][ \t]*\r?\n?```/gi, "")
@@ -465,6 +533,10 @@ export class Agent implements ToolHost {
   /** 上一步（无工具）的正文指纹与重复次数：识别「原地重复同一句」并熔断 */
   private lastStepText = "";
   private dupStep = 0;
+  /** 慢模型提示：一个回合只提示一次，避免每次重试都往对话里塞一行同样的字 */
+  private slowNoticed = false;
+  /** 本回合「参数是示例占位值」的次数：用来把「照抄示例」的退化路径尽早掐断 */
+  private placeholderHits = 0;
   /** 强制继续指令：下一步会拼进 system 提示，比普通提醒更能压住「只说不做」 */
   private forceHint = "";
   /** 同工具同参数且返回完全相同结果的计数：用于识别「真的在原地打转」的死循环 */
@@ -602,6 +674,18 @@ export class Agent implements ToolHost {
     this.persistSoon();
     this.emitSession();
   }
+  /**
+   * 把「当前实际使用目录」钉在这个会话上（不改变全局默认目录）。
+   * 用途：用户在首页给「新任务」选了别的目录时，老会话不会被带走 ——
+   * 之前正是因为它没有落库的 workdir 而一直跟着全局默认值走，才会出现「新建任务换目录，老会话目录也变了」。
+   */
+  pinWorkdir(): void {
+    const wd = String(this.workdir || "").trim();
+    if (!wd) return;
+    if (String((this.sessionData.meta as any).workdir || "") === wd) return;
+    (this.sessionData.meta as any).workdir = wd;
+    this.persistSoon();
+  }
   get baseDir(): string { return this.ctx.baseDir; }
   get artifacts(): ArtifactRecord[] { return this.sessionData.artifacts || []; }
 
@@ -654,9 +738,65 @@ export class Agent implements ToolHost {
     return !!cur?.model.cloud;
   }
 
-  /** 云端通道不透传 tools：仍走文本协议；本地上游支持时用原生 function calling */
+  /**
+   * 线路能力表：记录「模型#线路」不支持原生 function calling 的事实（命中后落盘）。
+   * 以前是「只要是云端就恒走文本协议」，等于把所有云端模型都按最差能力对待；
+   * 现在默认全部走原生调用，只有真的被上游拒绝/无视过的线路才回落到文本协议，且不再重复踩坑。
+   */
+  private fcJsonRoutes: Record<string, number> | null = null;
+  private fcCapsPath(): string { return path.join(this.baseDir, "fc-caps.json"); }
+  private loadFcCaps(): Record<string, number> {
+    if (this.fcJsonRoutes) return this.fcJsonRoutes;
+    try {
+      const raw = JSON.parse(fs.readFileSync(this.fcCapsPath(), "utf8"));
+      this.fcJsonRoutes = raw && typeof raw === "object" && !Array.isArray(raw) ? raw : {};
+    } catch {
+      this.fcJsonRoutes = {};
+    }
+    return this.fcJsonRoutes as Record<string, number>;
+  }
+  /** 记下「这条线路不会原生调用工具」：本进程与后续启动都直接走文本协议，不再每轮踩一次 */
+  private markRouteJson(why: string): void {
+    const cur = this.ctx.library.currentRoute(this.effectiveConfig());
+    const key = cur ? this.routeKey({ model: cur.model, routeIdx: cur.routeIdx }) : "";
+    try { this.ctx.emit({ type: "status", key: "fcDowngrade", vars: { why: String(why || "").slice(0, 60) } }); } catch { /* 界面未就绪 */ }
+    // 判定只针对这一条线路：写线路表就够了，不要整会话切成文本协议，
+    // 否则用户换到一条本来支持原生调用的模型，还会被上一次的降级拖着走。
+    if (!key) { this.modeFC = "json"; return; }
+    const caps = this.loadFcCaps();
+    caps[key] = Date.now();
+    try { fs.writeFileSync(this.fcCapsPath(), JSON.stringify(caps, null, 1), "utf8"); } catch { /* 落盘失败不影响本次降级 */ }
+  }
+  private routeNeedsJson(): boolean {
+    const cur = this.ctx.library.currentRoute(this.effectiveConfig());
+    if (!cur) return false;
+    // 静态判定：有些模型族在这条通道上从来拿不到 tools（实测 Gemini 会直接说“我没有工具”），
+    // 它们从第一步就走文本协议，省掉一次白跑的往返和一句“我没有工具”的废话。
+    if (!this.currentProfile().nativeTools) return true;
+    return !!this.loadFcCaps()[this.routeKey({ model: cur.model, routeIdx: cur.routeIdx })];
+  }
+  /** 当前线路的模型适配档位（上下文档位 / 工具 schema 形态 / 图片能力 / 推理参数 / 输入字符上限） */
+  private currentProfile(): ModelProfile {
+    const cur = this.ctx.library.currentRoute(this.effectiveConfig());
+    if (!cur) return profileFor({});
+    return profileFor({
+      cloudId: cur.model.cloudId,
+      modelId: cur.model.id,
+      name: cur.model.name,
+      routeModel: cur.route?.model,
+      routeMaxInChars: cur.route?.maxInputChars ?? null,
+    });
+  }
+  /** 用户在设置里手动关掉「强制 JSON 协议」：清空自动降级留下的线路标记，改回原生调用 */
+  clearFcMarks(): void {
+    this.fcJsonRoutes = {};
+    try { fs.rmSync(this.fcCapsPath(), { force: true }); } catch { /* 忽略 */ }
+  }
+  /** 是否走文本 JSON 协议：显式开关 / 本会话已降级 / 这条线路被判定不支持原生调用（云端与本地同一套判定） */
   private get jsonMode(): boolean {
-    return this.modeFC === "json" || this.currentIsCloud();
+    if (this.modeFC === "json") return true;
+    if (this.ctx.getConfig().disableFC) return true;
+    return this.routeNeedsJson();
   }
 
   /** 云端退出或模型下架后，重置失效的会话模型，避免继续指向不存在的模型 */
@@ -845,6 +985,21 @@ export class Agent implements ToolHost {
     }
     return src;
   }
+  /**
+   * 模型自己伪造的「系统消息」不是正文。
+   * 走文本协议时模型会照着提示词的语气写「[系统消息] 工具调用未执行，请严格使用 JSON…」，
+   * 这种句子一旦进历史，重启后会被当成 AI 的回答显示，用户看到的就是「对话被一段莫名其妙的话截断」。
+   */
+  private dropFakeSystemLines(content: string): string {
+    const src = String(content || "");
+    if (src.indexOf("[系统") < 0 && src.indexOf("[系统消息") < 0) return src;
+    const kept = src
+      .split(/\r?\n/)
+      .filter((ln) => !/^[\s>*_`#-]*\[\s*系统(消息|提示|提示词)?\s*\]/.test(ln))
+      .join("\n");
+    return kept.trim();
+  }
+
   /**
    * 重试/切线前清空本轮已上屏的半截正文与思考，并通知界面丢弃这一段。
    * 对齐 harness：失败的 attempt 只作为临时流，不并入正式 message，避免重试文本接在残句后面。
@@ -1045,9 +1200,20 @@ export class Agent implements ToolHost {
   /** 清理历史里已有的「工具原文回声」和「泄漏的工具协议 JSON」（旧版本落盘的脏数据，加载时顺手修掉） */
   private cleanHistoryEcho(): void {
     let changed = false;
+    // 需要整条丢弃的脏消息：空的助手壳、模型自造的「系统消息」
+    const drop: ChatMsg[] = [];
     for (const m of this.history) {
-      if (m.role !== "assistant" || typeof m.content !== "string") continue;
-      let c = this.stripToolEcho(m.content);
+      // 模型把「[系统消息] …」写进正文/用户位：不是对话内容，加载时清掉
+      if (m.role !== "assistant") {
+        if (typeof m.content === "string" && /^\s*\[\s*系统(消息|提示)?\s*\]/.test(m.content)) drop.push(m);
+        continue;
+      }
+      if (typeof m.content !== "string") {
+        // content 为 null 且没有工具调用/思考：纯空壳，留着会让上游 400、回放只剩一段空白
+        if (!m.tool_calls?.length && !m.reasoning) drop.push(m);
+        continue;
+      }
+      let c = this.dropFakeSystemLines(this.stripToolEcho(m.content));
       // 旧版本没识别出来的裸 JSON 调用：从会话里清掉，不让用户重开时看到一屏 JSON
       if (/"arguments"\s*:|"args"\s*:/.test(c)) {
         const bare = extractBareToolCalls(c, { n: 0 });
@@ -1062,6 +1228,14 @@ export class Agent implements ToolHost {
         c = cleanCallShells(c);
       }
       if (c !== m.content) { m.content = c; changed = true; }
+      if (!c.trim() && !m.tool_calls?.length && !m.reasoning) drop.push(m);
+    }
+    if (drop.length) {
+      for (const m of drop) {
+        const i = this.history.indexOf(m);
+        if (i >= 0) this.history.splice(i, 1);
+      }
+      changed = true;
     }
     if (changed) this.persistSoon();
   }
@@ -1444,8 +1618,8 @@ export class Agent implements ToolHost {
     const accessText = access === "readonly"
       ? "只读模式：禁止写入文件与执行命令，只能读取文件、搜索与加载技能。"
       : access === "workspace"
-        ? "仅工作目录模式：读写文件必须限制在工作目录内，越界操作会被直接拒绝。"
-        : "完全访问：越界写入与危险命令会先向用户弹窗确认。";
+        ? "仅工作区模式：工作目录内的读写直接放行；工作目录之外的读取/写入/修改/删除会先向用户逐次确认，用户点了「允许」才能继续——不要因为路径在目录外就放弃，直接调用工具，等用户放行即可。"
+        : "完全访问：越界写入与危险命令会先向用户弹窗确认，越界读取直接放行。";
     return SYS_TEMPLATE
       .replace("{workdir}", this.workdir)
       .replace("{access}", accessText)
@@ -1467,16 +1641,25 @@ export class Agent implements ToolHost {
     if (key === this.limitKey) return this.limitInfo;
     this.limitKey = key;
     if (cur.model.cloud) {
-      // 云端模型：上下文上限由服务端随模型列表下发，未下发时按模型名本地兜底
+      // 云端模型：上下文上限由服务端随模型列表下发；下发了就照用，
+      // 没下发时先按模型适配档位（Kimi/Grok 256K、Gemini 1M 等），最后才用通用兜底，
+      // 避免把 1M 的模型按 128K 提前压缩。
+      const prof = this.currentProfile();
+      const known = cur.model.contextLength || prof.ctx || 0;
       this.limitInfo = {
-        max: cur.model.contextLength || guessContext(cur.model.cloudId || cur.model.name),
+        max: known || guessContext(cur.model.cloudId || cur.model.name),
         source: "json",
-        label: "云端模型下发",
+        label: cur.model.contextLength ? "云端模型下发" : (prof.ctx ? "模型适配档位" : "云端未下发·本地兜底"),
       };
       this.emit({ type: "context_update", context: this.contextView() });
       return this.limitInfo;
     }
     this.limitInfo = await resolveLimit(cur.route, cur.model.contextLength);
+    // 供应商探测失败（本地兜底）时，用模型适配档位覆盖：自定义线路常常不回报上下文
+    if (this.limitInfo.source === "fallback") {
+      const prof = this.currentProfile();
+      if (prof.ctx) this.limitInfo = { max: prof.ctx, source: "json", label: "模型适配档位" };
+    }
     this.emit({ type: "context_update", context: this.contextView() });
     return this.limitInfo;
   }
@@ -1493,7 +1676,16 @@ export class Agent implements ToolHost {
       .replace("{daily_mem}", "")
       .replace("{skills}", "")
       .replace("{extra}", cfg.extraSystem || "");
-    const toolText = this.jsonMode ? toolsTextPrompt(cfg) : JSON.stringify(TOOL_SCHEMAS.filter((s) => !isToolDisabled(cfg, s.function.name)));
+    // 工具 token 必须按「实际会发出去的那份」算：小上下文线路用的是精简/核心集，
+    // 否则用量条会把 3.5K 的完整 schema 算进去，看着像马上要爆上下文。
+    const prof = this.currentProfile();
+    const toolsForView = (() => {
+      let list = TOOL_SCHEMAS.filter((s) => !isToolDisabled(cfg, s.function.name));
+      if (prof.tools === "core") list = coreToolSchemas(list);
+      if (prof.tools !== "full") list = compactToolSchemas(list);
+      return list;
+    })();
+    const toolText = this.jsonMode ? toolsTextPrompt(cfg) : JSON.stringify(toolsForView);
     const cats = Array.from(new Set(skills.map((s) => s.category)));
     const longMem = mem.readLong(this.workdir).split(/\r?\n/).filter((l) => l.trim()).slice(-6).join("\n").slice(-800);
     const dailyLines = mem.readToday(this.workdir).split(/\r?\n/).filter((l) => l.trim()).length;
@@ -1553,7 +1745,19 @@ export class Agent implements ToolHost {
   }
 
   private async compress(manual: boolean): Promise<void> {
-    if (this.compacting || this.history.length < 4) return;
+    // 半截回答不参与摘要，也不影响"最近消息"保留数量
+    const keep = 16;
+    const usableAll = this.history.filter((m) => !m.uiOnly);
+    // 能真正丢掉的消息数：不够就别开工。以前这里先画「正在压缩上下文…」再发现没什么可压，
+    // 结果界面上留下一条「上下文压缩完成」，而历史一个字都没变 —— 就是「提示已压缩但实际没压缩」。
+    if (this.compacting || this.history.length < 4 || usableAll.length <= keep + 1) {
+      // 自动路径完全静默：没画过「正在压缩」就不需要回报跳过，免得每步一次空事件
+      if (manual) {
+        this.emit({ type: "compact_skip", manual, reason: this.compacting ? "busy" : "short" });
+        this.emit({ type: "status", key: "compactNoop" });
+      }
+      return;
+    }
     // 回合执行中不能压缩：会截断正在配对的 tool_calls → tool 结果，界面会出现对话分裂
     if (manual && this.running) {
       this.emit({ type: "status", key: "compactBusy" });
@@ -1564,9 +1768,7 @@ export class Agent implements ToolHost {
     // 通知前端：对话中插入“正在压缩上下文…”分割线
     this.emit({ type: "compact_start", manual });
     try {
-    // 半截回答不参与摘要，也不影响“最近消息”保留数量
-    const usable = this.history.filter((m) => !m.uiOnly);
-    const keep = 16;
+    const usable = usableAll;
     const old = usable.slice(0, -keep);
     // 用户原始要求逐条留存，避免摘要转述后丢失约束
     const seen = new Set<string>();
@@ -1591,7 +1793,7 @@ export class Agent implements ToolHost {
       ];
     }
     if (old.length < 2) {
-      this.emit({ type: "compacted", manual, context: this.contextView() });
+      this.emit({ type: "compact_skip", manual, reason: "short" });
       return;
     }
     const transcript = old
@@ -1612,12 +1814,21 @@ export class Agent implements ToolHost {
     }
     // 压缩过程中用户点了停止：不要用半成品摘要覆盖完整历史
     if (this.stopFlag) {
-      this.emit({ type: "compacted", manual, context: this.contextView() });
+      this.emit({ type: "compact_skip", manual, reason: "stopped" });
       return;
     }
     const head = "[历史对话摘要·仅作背景，不是新的用户请求，不要向用户复述]\n" + summary;
     const reqBlock = keepReqs.length
       ? "\n\n[用户此前明确提出的要求（原文保留，后续必须继续遵守）]\n" + keepReqs.map((r) => "- " + r).join("\n")
+      : "";
+    // 压缩后最容易出的问题是「模型忘了自己有哪些工具」：工具清单和调用方式明确写回摘要板块，
+    // 让压缩后的第一条消息就把工具重新点一遍（不是靠模型自己回忆）。
+    const toolNames = toolsView(this.effectiveConfig()).filter((t: any) => t.enabled).map((t: any) => t.name);
+    const toolBlock = toolNames.length
+      ? "\n\n[可用工具（压缩后依然有效，直接调用即可，不要说自己没有工具）]\n" + toolNames.join(" / ") +
+        "\n调用方式：" + (this.jsonMode
+          ? "正文里输出一对 ```json 代码块，内容是数组：[{\"tool\":\"工具名\",\"args\":{…}}]；一次可以放多个。"
+          : "使用函数调用（tool_calls），参数按各工具 schema 填写。")
       : "";
     // 最近消息保留 16 条（含界面用的半截回答），确保当前任务细节不丢
     // 被替换掉的原文先归档到 archive（去掉上一轮的摘要消息，避免摘要套摘要），重启后仍可完整回看
@@ -1627,9 +1838,17 @@ export class Agent implements ToolHost {
     // 摘要也必须带 turnIndex：否则压缩后历史里最大回合号丢失，nextTurnIndex() 会回退到 0，
     // 后续消息的回合号与前轮重复，重启回放时 turn 会错位合并。
     const compactTurn = this.nextTurnIndex();
-    this.sessionData.history = [{ role: "user", content: head + reqBlock, turnIndex: compactTurn }, ...this.history.slice(-keep)];
+    // 保留的尾部如果以工具结果开头，说明它的调用已经被摘要带走了：模型会看到一段没有来由的
+    // 「[工具 x 返回]」，很容易判成"结果对不上/上下文缺失"，进而重跑或答非所问。整段丢掉。
+    let tail = this.history.slice(-keep);
+    while (tail.length && (tail[0].role === "tool" || (tail[0] as any).toolResult)) tail = tail.slice(1);
+    this.sessionData.history = [
+      { role: "user", content: head + reqBlock + toolBlock, turnIndex: compactTurn } as ChatMsg,
+      ...tail,
+    ];
+    this.lastToolSig = "";
     this.persist();
-    this.emit({ type: "compacted", manual, context: this.contextView() });
+    this.emit({ type: "compacted", manual, applied: true, context: this.contextView() });
     this.addEvent({ kind: "compact", key: "compactDone", turnIndex: compactTurn });
     } finally {
       this.compacting = false;
@@ -1678,6 +1897,30 @@ export class Agent implements ToolHost {
   }
 
   // ---------- LLM 调用（重试 ×3 + 自动切线 + FC 降级） ----------
+
+  /**
+   * 单次输入字符上限预检（服务端按线路下发 max_input_chars）。
+   * 只在请求副本上裁，历史一个字都不动；裁剪点永远落在「user 轮次边界」，
+   * 所以 assistant.tool_calls 与它的 tool 结果会被整块一起删掉，不会拆散配对导致 400。
+   */
+  private trimToInputCap(messages: ChatMsg[], cap: number): number {
+    const size = (): number => messages.reduce((n, m) =>
+      n + contentToText(m.content).length
+      + (m.tool_calls ? JSON.stringify(m.tool_calls).length : 0)
+      + (m.tool_call_id ? String(m.tool_call_id).length : 0), 0);
+    const limit = Math.floor(cap * 0.9);
+    let removed = 0;
+    while (size() > limit && messages.length > 3) {
+      let lastUser = -1;
+      for (let k = messages.length - 1; k >= 1; k--) if (messages[k].role === "user") { lastUser = k; break; }
+      if (lastUser <= 1) break;
+      messages.splice(1, lastUser - 1);
+      removed += lastUser - 1;
+    }
+    if (removed) this.emit({ type: "status", key: "inputTrimmed", vars: { n: removed } });
+    return removed;
+  }
+
   private async callLLM(system: string): Promise<{ content: string; toolCalls: ToolCall[]; reasoning: string; finishReason: string }> {
     const cfg = this.effectiveConfig();
     const ordered = this.ctx.library.routeOrder(cfg);
@@ -1722,6 +1965,9 @@ export class Agent implements ToolHost {
     let lastErr: any = null;
     let downgraded = false;
     let imgStripped = false;
+    /** 上游嫌推理等级参数不合法时，改为强制关闭思考重试一次（MiniMax M3 这类模型只接受 disabled） */
+    let effortOverride = "";
+    let effortRetried = false;
     /** 当前线路不接受图片时，把图片片段降级成文字占位（只影响本次请求，不动历史） */
     const stripImages = (): void => {
       for (const m of messages) {
@@ -1730,10 +1976,27 @@ export class Agent implements ToolHost {
           p && p.type === "text" ? p : { type: "text", text: "[图片已省略：当前模型不支持看图]" });
       }
     };
+    // 按模型适配：
+    // 1) 纯文本模型（如 Nemotron、本地量化模型）先在本地摘掉图片，不用白挨一次 400 再重试
+    // 2) 单次输入字符上限（服务端按线路下发）先在本地预检，超了从最早的整轮对话开始裁
+    const prof = this.currentProfile();
+    const hasImagePart = (): boolean =>
+      messages.some((m) => Array.isArray(m.content) && (m.content as any[]).some((p) => p && p.type === "image_url"));
+    if (!prof.vision && hasImagePart()) {
+      imgStripped = true;
+      stripImages();
+      this.emit({ type: "status", key: "imageStripped" });
+    }
+    if (prof.maxInChars) this.trimToInputCap(messages, prof.maxInChars);
     this.streamText = "";
     this.streamReason = "";
-    // 单次请求「完全没有任何输出」的上限：超时主动中断并换线路/重试（对齐 harness 的空转保护）
-    const IDLE_MS = 60000;
+    // 单次请求「完全没有任何输出」的上限：超时主动中断并换线路/重试（对齐 harness 的空转保护）。
+    // 阈值来自设置（默认 180 秒）：本地/云端模型排队 + 长思考时经常几十秒没有任何字节，
+    // 60 秒就掐断会把正常请求当卡死，重试的内容还会和上一段拼在一起，看起来就像「对话被截断」。
+    const idleSec = Math.max(30, Math.min(1800, Number((cfg as any).idleTimeoutSec) || 180));
+    const IDLE_MS = idleSec * 1000;
+    // 慢提示在「阈值的三分之一」或 20 秒时给出（最多一次/回合）：既要让用户知道还在等，也不要刷屏
+    const SLOW_NOTICE_MS = Math.min(20000, Math.max(8000, Math.floor(IDLE_MS / 3)));
 
     for (let ri = 0; ri < routes.length; ri++) {
       const r = routes[ri];
@@ -1743,17 +2006,22 @@ export class Agent implements ToolHost {
         // 空转看门狗状态：本次请求超过 IDLE_MS 没有任何增量就主动中断并重试
         let idleHit = false;
         let endWatch: () => void = () => {};
+        // 本次尝试要发给模型的工具（原生 function calling）。声明在 try 之外，
+        // 好让 catch 里的「上游不认 tools」判定知道这一拍到底有没有带工具。
+        let toolsForReq: any[] | null = null;
+        /** 本拍实际发出的推理等级：catch 里判定「上游不认这个参数」时要知道当前值（try 内声明拿不到） */
+        let effortForReq = "";
         try {
           let reasoning = "";
           const estBefore = this.contextView().used;
           const idleCtrl = new AbortController();
           let lastTick = Date.now();
-          let slowNotified = false;
           const watchdog = setInterval(() => {
             const waited = Date.now() - lastTick;
-            // 先给用户一个「还在等」的信号：长时间静默时界面必须有反馈，不能像卡死
-            if (!slowNotified && !idleHit && waited >= 15000) {
-              slowNotified = true;
+            // 先给用户一个「还在等」的信号：长时间静默时界面必须有反馈，不能像卡死。
+            // 一个回合只提示一次（重试不再重复刷同一行），否则对话里会出现好几条一样的「模型响应较慢」。
+            if (!this.slowNoticed && !idleHit && waited >= SLOW_NOTICE_MS) {
+              this.slowNoticed = true;
               this.emit({ type: "status", key: "slowModel" });
             }
             if (!idleHit && waited >= IDLE_MS) {
@@ -1776,7 +2044,23 @@ export class Agent implements ToolHost {
             if (visible) this.emit({ type: "delta", text: visible });
           };
           const onReasoning = (t: string) => { touch(); reasoning += t; this.streamReason += t; this.emit({ type: "think", text: t }); };
-          const effort = String((cfg as any).reasoningEffort || "default");
+          const prof = profileFor({
+            cloudId: r.model.cloudId, modelId: r.model.id, name: r.model.name,
+            routeModel: r.route?.model, routeMaxInChars: r.route?.maxInputChars ?? null,
+          });
+          // 模型档位可以强制覆盖推理等级：MiniMax M3 这条线上服务端默认下发 thinking.type=enabled，
+          // 而它只接受 adaptive / disabled，会给回 400「invalid thinking.type」—— 强制 off 才是可用状态。
+          const effort = String(effortOverride || prof.effortForce || (cfg as any).reasoningEffort || "default");
+          effortForReq = effort;
+          // 本步骤要发给模型的工具：原生 function calling 通道（本地与云端一致透传）。
+          // 每个线路按自己的适配档位决定形态：完整 / 去掉说明文字 / 只给核心工具（小上下文模型）。
+          // 每轮重新计算：一旦本次调用判定降级，下一次重试立刻改成文本协议，不会再带着 tools 重发。
+          toolsForReq = this.jsonMode ? null : (() => {
+            let list = TOOL_SCHEMAS.filter((s) => !isToolDisabled(cfg, s.function.name));
+            if (prof.tools === "core") list = coreToolSchemas(list);
+            if (prof.tools !== "full") list = compactToolSchemas(list);
+            return list;
+          })();
           let res: any;
           try {
           res = isCloud
@@ -1789,16 +2073,15 @@ export class Agent implements ToolHost {
                 onActivity: touch,
                 onDelta,
                 onReasoning,
-                tools: this.jsonMode
-                  ? undefined
-                  : TOOL_SCHEMAS.filter((s) => !isToolDisabled(cfg, s.function.name)),
+                tools: toolsForReq || undefined,
               })
             : await chatStream({
                 route: { ...r.route, effort },
                 messages,
-                toolsSchema: this.jsonMode
-                  ? null
-                  : TOOL_SCHEMAS.filter((s) => !isToolDisabled(cfg, s.function.name)),
+                toolsSchema: toolsForReq,
+                // 本地直连线路：按模型档位覆盖温度，不支持推理参数的上游（如本地小模型）就不下发
+                temperature: prof.temperature,
+                sendEffort: prof.effort !== "none",
                 signal,
                 onActivity: touch,
                 onDelta,
@@ -1824,13 +2107,30 @@ export class Agent implements ToolHost {
             const fromBlocks = parseToolCallBlocks(res.content);
             if (fromBlocks.length) toolCalls = fromBlocks;
           }
-          // JSON 降级协议：解析 @@TOOL{...}@@；模型漏掉 @@ 时也接受裸 TOOL{...}
-          if (this.jsonMode && toolCalls.length === 0) {
+          // JSON 协议解析不再区分通道：即使走原生调用，模型把调用写成 JSON 文本也照样认，
+          // 少一层「通道选错就整轮空转」的可能。
+          if (toolCalls.length === 0) {
             const known = new Set(TOOL_SCHEMAS.map((t: any) => t.function.name));
             for (const call of extractJsonToolBlocks(res.content)) {
               // 只接受真实工具名：模型常把参数对象错写成 TOOL{"path":...}，否则会执行出 4 个假工具
               if (!known.has(call.name)) continue;
               toolCalls.push({ id: "json_" + Date.now() + "_" + toolCalls.length, name: call.name, args: call.args });
+            }
+          }
+          // 发过 tools 却一个调用都没回来、正文里也解析不出调用：说明上游把 tools 丢了。
+          // 只在「完全空回复」或「模型自己说没有工具」时判定，正常的总结回答不会命中，
+          // 判定后记入线路能力表并立刻用文本协议重跑本步，用户不会看到这一拍。
+          if (toolsForReq && toolCalls.length === 0 && !downgraded) {
+            const plain = String(res.content || "").trim();
+            const quiet = !plain && !String(reasoning || "").trim() && res.finishReason !== "length";
+            if (quiet || NO_TOOLS_RE.test(plain)) {
+              downgraded = true;
+              this.resetStreamForRetry();
+              // finish_reason=tool_calls 说明上游其实会调用、只是这一拍没解析出来：只在本次会话内改走文本协议，
+              // 不写线路表（否则一条本来支持原生调用的线路会被永久判死）。
+              if (res.finishReason === "tool_calls") this.modeFC = "json";
+              else this.markRouteJson(quiet ? "empty" : "declared");
+              continue;
             }
           }
           return { content: res.content, toolCalls, reasoning, finishReason: res.finishReason || "" };
@@ -1855,32 +2155,54 @@ export class Agent implements ToolHost {
           if (e?.code === "insufficient_quota" || e?.status === 401 || e?.status === 402) throw e;
           const msg = String(e?.message || e);
           const st = Number(e?.status || 0) || 0;
+          // Step 的双线路里，某条上游被服务端标成 DEGRADED 时会回 400「function cannot be invoked」。
+          // 这不是我们的请求有问题、也不代表线路不认原生调用，而是这条线路自己死了：换线路就能救回来。
+          // 必须先于「tools 被拒就降级」判断，否则会把这条线路误记成「不支持原生工具调用」。
+          const routeDead = isRouteDeadMsg(msg);
+          // 推理等级参数被上游拒绝（如 thinking.type=enabled 不被接受）：强制关掉思考再跑一次，
+          // 而不是把这个模型判成不可用。MiniMax M3 就是这一类，靠这条兜底即便模型清单一变也不会硬失败。
+          if (st === 400 && !effortRetried && effortForReq !== "off" && /thinking|reasoning[._\s-]?effort/i.test(msg)) {
+            effortRetried = true;
+            effortOverride = "off";
+            this.resetStreamForRetry();
+            this.emit({ type: "status", key: "retry", vars: { n: attempt + 1, model: r.model.name, route: r.route.label, msg: "推理参数不被接受，已关闭思考重试" } });
+            continue;
+          }
+          // 上游额度用完（MiniMax Token Plan 上限最常见）：重试只会白等，直接冷却并换线路
+          if (isUpstreamQuotaMsg(msg)) {
+            this.resetStreamForRetry();
+            this.routeCooldown.set(this.routeKey(r), Date.now() + 5 * 60_000);
+            this.emit({ type: "status", key: "upstreamQuota", vars: { model: r.model.name } });
+            if (ri < routes.length - 1) break;
+            throw new Error(`${r.model.name} 的线路额度已用尽（上游：Token Plan 用量上限），已自动中断。请换一个模型或稍后再试`);
+          }
           // 线路不接受图片（纯文本模型）：去掉图片再试一次，而不是整轮失败
-          if (!imgStripped && st === 400 && /image|multimodal|vision|图片|content/i.test(msg)) {
+          if (!imgStripped && st === 400 && !routeDead && /image|multimodal|vision|图片|content/i.test(msg)) {
             imgStripped = true;
             stripImages();
             this.resetStreamForRetry();
             this.emit({ type: "status", key: "imageFallback" });
             continue;
           }
-          // 原生 FC 不被支持（400 / unsupported tools）→ 自动降级 JSON 协议
-          if (!this.jsonMode && !downgraded &&
-              /tool|function/i.test(msg) && /400|invalid|unsupported|not support|does not/i.test(msg)) {
-            this.modeFC = "json";
+          // 夹着 tools 被上游拒绝：先去掉 tools 用文本协议重跑本步，绝不让「线路不认原生调用」变成硬失败。
+          // 报错里明确提到 tool/function 才写进线路能力表（永久记住）；其它的按本次会话处理，
+          // 待文本协议也没跑通时，真正的错误会在下一次尝试里照常抛出来。
+          if (toolsForReq && !downgraded && !routeDead && (st === 400 || st === 422 || st === 501)) {
             downgraded = true;
-            this.emit({ type: "status", key: "fcDowngrade" });
-            try { cfg.disableFC = true; } catch { /* 忽略 */ }
+            this.resetStreamForRetry();
+            if (/tool|function|工具|函数/i.test(msg)) this.markRouteJson(msg);
+            else this.modeFC = "json";
             continue;
           }
           // 重试前丢弃失败 attempt 的半截正文/思考，防止重试内容接在残句后面
           this.resetStreamForRetry();
           const status = Number(e?.status || 0) || 0;
           // 只重试「可恢复」的错误：网络中断 / 超时 / 限流 / 5xx / 403（线路被锁或临时拒绝，换线路可能有效）。
-          // 400 / 422 这类请求本身有问题，重试没有意义。
-          const retryable = !status || status === 403 || status === 404 || status === 408 || status === 409 || status === 425 || status === 429 || status >= 500;
+          // 400 / 422 这类请求本身有问题，重试没有意义；但被服务端判定为 DEGRADED 的线路算可恢复。
+          const retryable = routeDead || !status || status === 403 || status === 404 || status === 408 || status === 409 || status === 425 || status === 429 || status >= 500;
           if (!retryable) throw e;
-          // 5xx 说明这条线路本身出问题了：冷却 2 分钟，后续步骤优先走别的线路
-          if (status >= 500) this.routeCooldown.set(this.routeKey(r), Date.now() + 2 * 60_000);
+          // 5xx / 线路被标记停用：说明这条线路本身出问题了，冷却 2 分钟，后续步骤优先走别的线路
+          if (status >= 500 || routeDead) this.routeCooldown.set(this.routeKey(r), Date.now() + 2 * 60_000);
           this.emit({ type: "status", key: "retry", vars: { n: attempt + 1, model: r.model.name, route: r.route.label, msg: msg.slice(0, 90) } });
           // 指数退避 + 抖动：避免限流时多个请求同时重试把服务端压得更狠
           const wait = Math.min(4000, 600 * Math.pow(2, attempt + ri)) + Math.floor(Math.random() * 300);
@@ -1974,6 +2296,8 @@ export class Agent implements ToolHost {
     this.cutRetry = 0;
     this.lastStepText = "";
     this.dupStep = 0;
+    this.slowNoticed = false;
+    this.placeholderHits = 0;
     // 后台任务完成通知是「系统续跑」，不是用户派活：允许模型只用一句话总结收尾
     this.turnNeedsAction = looksLikeTask(text) && !/^\[后台任务完成\]/.test(text.trim());
     this.forceHint = "";
@@ -2032,7 +2356,6 @@ export class Agent implements ToolHost {
         this.persistSoon();
       }
       const system = this.systemPrompt();
-      let autoCompactNotified = false;
       // 不设「正常」步数上限，长任务能一直做到完成；但保留一个硬熔断，
       // 防止模型换着工具原地打转（每步结果都不同）时无限跑下去
       const HARD_STEP_LIMIT = 300;
@@ -2068,12 +2391,9 @@ export class Agent implements ToolHost {
         }
         // 工具集在任务中被增删：显式告知模型，避免它继续调用已移除的工具
         this.syncToolNotice();
-        // 每步前做分级上下文维护（剪枝 → 图片外置 → 摘要），对齐 harness 的 pre-step compaction
-        const cvPre = this.contextView();
-        if (cvPre.ratioToLimit >= 0.9 && !autoCompactNotified) {
-          this.emit({ type: "status", key: "autoCompact", vars: { pct: cvPre.pct.toFixed(0) } });
-          autoCompactNotified = true;
-        }
+        // 每步前做分级上下文维护（剪枝 → 图片外置 → 摘要），对齐 harness 的 pre-step compaction。
+        // 不再单独抛「上下文已达 x%，自动压缩中」：真压缩由 compress() 抛 compact_start →
+        // compacted（或 compact_skip 撤回），只有确实压缩了才会留下「压缩完成」。
         await this.maybeCompact();
         let res: { content: string; toolCalls: ToolCall[]; reasoning: string; finishReason: string };
         try {
@@ -2097,20 +2417,19 @@ export class Agent implements ToolHost {
           finalVars = this.stopFlag ? {} : { msg: e?.message || String(e) };
           break;
         }
-        // step 结束事件：整轮的事件序列可审计（第几步、走了几个工具、为什么结束）
-        this.emit({
-          type: "step_end", step, turnIndex: this.activeTurnIndex,
-          toolCalls: res.toolCalls.length, finishReason: res.finishReason, usage: { ...this.turnUsage },
-        });
+        // step_end 在协议清洗之后统一抛（见下方 hasToolCalls 之前），这样带出去的正文是干净的
         const jsonMode = this.jsonMode;
+        // 上屏清洗用协议模式：除了显式 JSON 协议，正文里解析出 JSON 调用块时同样按协议清洗，
+        // 否则原生通道下模型偶发手写调用块会把原始 JSON 留在回答里。
+        const protoMode = jsonMode || res.toolCalls.some((c) => String(c.id || "").startsWith("json_"));
         // 正文里的工具协议标记（@@TOOL / 裸 TOOL{...} / <tool_call>）不进历史、不上屏
-        let displayContent = stripToolMarkers(res.content, jsonMode);
+        let displayContent = this.dropFakeSystemLines(stripToolMarkers(res.content, protoMode));
         // 裸 JSON 调用兜底：{"name":"x","arguments":{...}} / todo_write{...} 都是明确的工具调用意图，必须执行
         let protoLeak = false;
         if (!res.toolCalls.length) {
           const bare = extractBareToolCalls(String(res.content || ""), { n: 0 });
           if (bare.found) {
-            displayContent = cleanCallShells(stripToolMarkers(bare.cleaned, jsonMode))
+            displayContent = cleanCallShells(stripToolMarkers(bare.cleaned, protoMode))
               .replace(/[ \t]*\[\s*\][ \t]*$/, "")
               .trim();
             if (bare.calls.length) {
@@ -2125,7 +2444,7 @@ export class Agent implements ToolHost {
           if (!res.toolCalls.length) {
             const xml = extractXmlToolCalls(String(res.content || ""), { n: 0 });
             if (xml.found) {
-              displayContent = stripToolMarkers(String(res.content || ""), jsonMode);
+              displayContent = stripToolMarkers(String(res.content || ""), protoMode);
               if (xml.calls.length) {
                 res.toolCalls = xml.calls;
                 this.emit({ type: "answer_reset" });
@@ -2142,6 +2461,7 @@ export class Agent implements ToolHost {
           const raw = String(res.content || "");
           const toolish =
             /@@TOOL|<tool[_-]?call|\bTOOL\s*\{/.test(raw) ||
+            INVOKE_TOOL_RE.test(raw) ||
             /"(?:name|tool|tool_?name)"\s*:\s*"[A-Za-z_][A-Za-z0-9_]*"\s*,\s*"(?:arguments|args|parameters)"\s*:/.test(raw) ||
             /```json[\s\S]{0,120}?"(?:tool|name)"\s*:/.test(raw) ||
             new RegExp("(^|\\n)[ \\t]*(?:" + TOOL_NAME_ALT + ")[ \\t]*(?=\\{)").test(raw);
@@ -2156,6 +2476,16 @@ export class Agent implements ToolHost {
           if (echoFree.trim()) this.emit({ type: "delta", text: echoFree });
         }
         const hasToolCalls = res.toolCalls.length > 0;
+        // step 结束事件：整轮事件序列可审计（第几步、几个工具、为什么结束）。
+        // text 是这一步的权威正文（协议块已剥干净）。渲染层拿它覆盖流式上屏的临时内容：
+        // 文本协议下正文里夹着 ```json 调用块，流式时为了不把 JSON 铺上屏必须就地截断，
+        // 截断之后「同一段里代码块后面」的文字就再也不会上屏 —— 用户看到的就是「回答说到一半没了」。
+        this.emit({
+          type: "step_end", step, turnIndex: this.activeTurnIndex,
+          toolCalls: res.toolCalls.length, finishReason: res.finishReason, usage: { ...this.turnUsage },
+          // 协议解析失败时屏幕上已经撤掉了那段 JSON，这里不能再把它送回去
+          text: protoLeak ? "" : displayContent,
+        });
         // 连续多步吐出完全一样的空转内容（常见于协议被误解后）：给足纠正机会，仍重复才判定卡死
         const normStep = displayContent.replace(/\s+/g, "").slice(0, 300);
         if (hasToolCalls) {
@@ -2188,9 +2518,10 @@ export class Agent implements ToolHost {
             const example = JSON.stringify([{ tool: exName, args: sampleToolArgs(exName) }]);
             this.forceHint = res.finishReason === "length"
               ? "上一步的工具调用因为太长被输出上限截断了。请把它拆成多次较小的调用重新发起（例如一次只追加 1-2 页幻灯片），不要一次写完整篇。"
-              : "工具调用没有被识别。请严格照抄下面这个结构，只把值换成你的真实参数：\n"
+              : "工具调用没有被识别。下面只是格式示意，方括号里的占位值（如「内容」「文件路径」）必须换成你的真实参数；照抄占位值会被拒绝执行：\n"
                 + "```json\n" + example + "\n```\n"
-                + "tool 必须是工具名，args 必须是 JSON 对象；不要用 <tool_call>、@@TOOL、工具名(...) 等其它写法；只描述下一步不算调用。";
+                + "tool 必须是工具名，args 必须是 JSON 对象；不要用 <tool_call>、@@TOOL、工具名(...) 等其它写法；只描述下一步不算调用。"
+                + "也不要写「[系统消息]」之类的句子，直接给出调用本身。";
             this.history.push({
               role: "user", hidden: true, turnIndex: this.activeTurnIndex,
               content: "【系统强制指令】上一步的工具调用格式无法解析。" + this.forceHint,
@@ -2242,7 +2573,9 @@ export class Agent implements ToolHost {
           : displayContent;
         // 空回复（既无正文也无工具调用）不落历史：对齐 harness「空内容不进入派生历史」，
         // 避免留下 content:null 且无 tool_calls 的助手消息破坏后续请求。
-        if (historyContent || hasToolCalls) {
+        // 注意：content:null 的 assistant 消息会被相当多上游直接 400，重启回放时又只剩一段空白，
+        // 用户看到的就是「对话从这里断了」；JSON 协议模式的工具结果本来就是 user 角色，不需要空壳占位。
+        if (historyContent || (hasToolCalls && !jsonMode)) {
           this.history.push({
             role: "assistant",
             content: historyContent || null,
@@ -2298,6 +2631,21 @@ export class Agent implements ToolHost {
             }
             if (!args || typeof args !== "object" || Array.isArray(args)) {
               this.appendToolError(tc, "调用参数必须是 JSON 对象。请重新调用。", "参数错误");
+              continue;
+            }
+            // 占位参数守卫：模型把纠错示例里的「路径 / 内容」当成真实参数发过来时，
+            // 执行只会写出垃圾文件或拿假内容覆盖真实文件，随后整段对话都会围着垃圾转。
+            // 这里直接拒绝执行，把「换成真实值」的要求还给模型（连续 3 次判定为退化，收尾）。
+            if (looksLikePlaceholderCall(name, args)) {
+              this.placeholderHits++;
+              this.appendToolError(tc,
+                "这次调用用的还是格式示例里的占位值（如「路径」「内容」），不是真实参数，已拒绝执行。" +
+                "请把占位值换成当前任务真实的路径与内容后重新调用，不要照抄示例文字。",
+                "占位参数");
+              this.forceHint = "上一步你照抄了格式示例里的占位值。请直接调用 " + name +
+                "，参数写成当前任务真实的路径与内容；示例只是格式，值必须自己填。";
+              if (this.placeholderHits >= 3) this.loopStalled = true;
+              this.emit({ type: "status", key: "retryCut" });
               continue;
             }
             // 死循环保护：同工具 + 同参数 + 同样的返回，才算真的在原地打转

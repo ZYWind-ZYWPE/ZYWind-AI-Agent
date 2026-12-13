@@ -41,8 +41,8 @@ function inline(src: string): string {
   let t = esc(src);
   // 反斜杠转义：\* \_ \` …
   t = t.replace(/\\([\\`*_{}[\]()#+\-.!>~|])/g, (_, ch: string) => keep(esc(ch)));
-  // 行内代码（支持多反引号包裹）
-  t = t.replace(/(`+)([\s\S]*?)\1/g, (_, __, code: string) => keep(`<code>${code.trim()}</code>`));
+  // 行内代码（支持多反引号包裹）；空的 `` / ` ` 直接丢掉 —— 正文里不该出现一个空的小方块
+  t = t.replace(/(`+)([\s\S]*?)\1/g, (_, __, code: string) => (code.trim() ? keep(`<code>${code.trim()}</code>`) : ""));
   // 图片 ![alt](url "title")
   t = t.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+&quot;([^)]*)&quot;)?\)/g, (_, alt: string, url: string, title?: string) => {
     const u = safeUrl(url);
@@ -279,5 +279,24 @@ function fmt(src: string): string {
 }
 
 export function renderMarkdown(src: string): string {
-  return fmt(stripToolMarkers(src || ""));
+  return fmt(cleanProse(stripToolMarkers(src || "")));
+}
+
+/**
+ * 正文清洗：工具协议被抽走之后常常留下空壳 —— 空括号、孤零零的逗号、只剩几个符号的行。
+ * 这些东西在界面上就是「莫名其妙的字符」，用户看到会以为对话坏了，统一清掉。
+ * 只处理「纯符号」的行与空配对括号，不动正常标点。
+ */
+export function cleanProse(src: string): string {
+  const src2 = String(src || "")
+    // 空配对括号（含全角）、空方括号、空引号：协议被抽走后最典型的残渣
+    .replace(/\(\s*\)|（\s*）|\[\]|【\s*】|“\s*”|"\s*"/g, "")
+    // 空代码块残渣：``` 开头、里面什么都没有
+    .replace(/```[ \t]*[a-zA-Z]*[ \t]*\r?\n[ \t]*\r?\n?```/g, "");
+  // 整行只剩标点符号（长度 <= 3，且不含 | - 等表格/分割线字符）：直接删掉这一行
+  const kept = src2
+    .split(/\r?\n/)
+    .filter((ln) => !/^[ \t]*[,;:、，。；：·…!?！？]{1,3}[ \t]*$/.test(ln))
+    .join("\n");
+  return kept.replace(/\n{3,}/g, "\n\n");
 }

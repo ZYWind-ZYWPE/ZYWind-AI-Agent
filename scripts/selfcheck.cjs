@@ -204,24 +204,40 @@ server.listen(PORT, "127.0.0.1", () => {
       // JSON 协议降级时正文与工具结果都是普通消息，动作行重建方式不同：只校验核心不变量
       toolUiOk = JSON_MODE
         ? j.spinLeft === 0 && j.errBoxes >= 1 && j.artifactCards >= 1 && j.turnArtifacts >= 1 &&
-          j.ansSeq && j.ansSeq.answers >= 3 && j.ansSeq.ansLast === true && j.split >= 1
+          j.ansSeq && j.ansSeq.answers >= 3 && j.ansSeq.ansLast === true && j.split >= 1 &&
+          j.proc >= 1 && j.procInner >= 1
         : j.addBadges >= 2 && j.delBadges >= 2 && j.exitBadges >= 1 && j.errBoxes >= 1 &&
           j.spinLeft === 0 && j.artifactCards >= 1 && j.turnArtifacts >= 1 &&
           j.ansSeq && j.ansSeq.answers >= 3 && j.ansSeq.interleaved === true && j.ansSeq.ansLast === true &&
-          j.split >= 1 && String(j.splitTxt).includes("MockModel · 测试线路") && String(j.splitTxt).includes("MockModel · 备用线路");
+          j.split >= 1 && String(j.splitTxt).includes("MockModel · 测试线路") && String(j.splitTxt).includes("MockModel · 备用线路") &&
+          j.proc >= 1 && j.procInner >= 1;
     } catch { /* 判定失败 */ }
     const errFeedbackOk = sysLog.includes("工具调用参数错误") && sysLog.includes("参数 [content]");
+    // 访问限制：三档触发器颜色互不相同且已降饱和、每档都有语义图标、
+    // 菜单项一律墨色（不带模式色）、对话框里也有一个同步的同一控件
+    let accessOk = false;
+    try {
+      const line = out.split("\n").find((l) => l.startsWith("ACCESS_COLOR "));
+      const j = JSON.parse(line.slice("ACCESS_COLOR ".length));
+      const btn = j.btn || {};
+      const menuColors = Object.values(j.menu || {});
+      accessOk = btn.full && btn.full !== btn.workspace && btn.workspace !== btn.readonly && btn.full !== btn.readonly &&
+        j.icon && j.icon.full === true && j.icon.workspace === true && j.icon.readonly === true &&
+        j.menuNeutral === true && menuColors.length >= 3 && new Set(menuColors).size === 1 &&
+        j.chat && j.chat.present === true && j.chat.synced === true && j.chat.color === btn.full &&
+        [btn.full, btn.workspace, btn.readonly].every((c) => !/rgb\((220, 38, 38|21, 128, 61|37, 99, 235)\)/.test(String(c)));
+    } catch { /* 判定失败 */ }
     const ok = out.includes("SMOKE_TASK_DONE") && out.includes("MULTI_OK") &&
       out.includes("MODEL_PER_SESSION") && out.includes("TOOLSWITCH_OK") && mpOk &&
       ctxOk && ctxJsonOk && tabOk && out.includes("TURN_UI_OK") &&
-      memOk && injectOk && visionOk && feedbackOk && skillOk && toolUiOk && errFeedbackOk &&
+      memOk && injectOk && visionOk && feedbackOk && skillOk && toolUiOk && errFeedbackOk && accessOk &&
       out.includes("VIEW_TOOL_OK true") && out.includes('"attach":true') && out.includes('"ctxDockInWrap":true') &&
       out.includes('"noHeader":true') && out.includes('"userMenu":true') &&
       out.includes("EVENT tool_start") && out.includes("EVENT artifact") &&
       out.includes("EVENT task_update") && out.includes("EVENT delta") &&
       out.includes("EVENT think") && fs.existsSync(smokeFile) &&
       fs.readFileSync(smokeFile, "utf-8") === "hello zywindaiagent";
-    console.log(out.split("\n").filter((l) => /^(SMOKE|MULTI|MODEL_|TOOLSWITCH|CONTEXT|TAB_CLOSE|TURN_UI|MEMORY|VIEW_TOOL|EVENT)/.test(l)).join("\n"));
+    console.log(out.split("\n").filter((l) => /^(SMOKE|MULTI|MODEL_|TOOLSWITCH|CONTEXT|TAB_CLOSE|TURN_UI|MEMORY|VIEW_TOOL|ACCESS_COLOR|EVENT)/.test(l)).join("\n"));
     console.log("smoke.txt:", fs.existsSync(smokeFile) ? fs.readFileSync(smokeFile, "utf-8") : "不存在");
     console.log(ok ? "FULLCHAIN_OK" : "FULLCHAIN_FAIL");
     if (!ok) {

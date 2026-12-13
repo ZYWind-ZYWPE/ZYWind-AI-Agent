@@ -74,24 +74,27 @@ const CTX_KEYS: Record<string, string> = {
   skills: "ctxPartSkills", memory: "ctxPartMemory",
 };
 
-/* ---------- 图标（全部内联 SVG，不用 emoji） ---------- */
-const S = (body: string) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+/* ---------- 图标（全部内联 SVG，不用 emoji） ----------
+ * 统一规范：24 网格、纯描边、1.55 描边宽、圆头圆角。几何尽量简单（少用大矩形），
+ * 这样在 14px 的过程行里只是“一个记号”，不会比正文更抢眼。
+ */
+const S = (body: string) => `<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.55" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 const ICON = {
   think: S('<path d="M9 18h6M10 21h4M8.5 15.5a6 6 0 1 1 7 0c-.7.5-1.1 1.3-1.2 2.5H9.7c-.1-1.2-.5-2-1.2-2.5z"/>'),
-  run: S('<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 9l3 3-3 3M13 15h5"/>'),
-  file: S('<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 13h6M9 17h5"/>'),
-  image: S('<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/>'),
-  write: S('<path d="M6 3h8l4 4v14H6zM14 3v5h4M9 16l7-7 2 2-7 7H9z"/>'),
-  search: S('<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>'),
-  skill: S('<path d="M4 5a2 2 0 0 1 2-2h5v18H6a2 2 0 0 0-2 2zM20 5a2 2 0 0 0-2-2h-5v18h5a2 2 0 0 1 2 2z"/>'),
-  memory: S('<circle cx="12" cy="12" r="3"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"/>'),
-  todo: S('<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 12l3 3 5-6"/>'),
-  artifact: S('<path d="M4 8l8-4 8 4v8l-8 4-8-4zM4 8l8 4 8-4M12 12v8"/>'),
-  model: S('<rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/>'),
-  tokens: S('<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>'),
-  clock: S('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
-  speed: S('<path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-5M4 18h16"/>'),
-  steps: S('<path d="M10 13a5 5 0 0 0 7 0l2-2a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-2 2a5 5 0 0 0 7 7l1-1"/>'),
+  run: S('<path d="M5 8l4 4-4 4M12.5 17H19"/>'),
+  file: S('<path d="M7 3.5h6.5L18 8v12.5H7z"/><path d="M13.5 3.5V8H18"/>'),
+  image: S('<path d="M6.5 4.5h11a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2h-11a2 2 0 0 1-2-2v-11a2 2 0 0 1 2-2z"/><circle cx="9" cy="9.5" r="1.3"/><path d="M5 17l4.5-4.5 3 3 2.5-2 4 4"/>'),
+  write: S('<path d="M4 20l4.2-.9 9.6-9.6a2.1 2.1 0 0 0-3-3L5.2 16.1z"/><path d="M14 6.6l3 3"/>'),
+  search: S('<circle cx="10.8" cy="10.8" r="5.6"/><path d="M15 15l4.5 4.5"/>'),
+  skill: S('<path d="M4.5 5.5a2 2 0 0 1 2-2H11v17H6.5a2 2 0 0 0-2 2z"/><path d="M19.5 5.5a2 2 0 0 0-2-2H13v17h4.5a2 2 0 0 1 2 2z"/>'),
+  memory: S('<circle cx="12" cy="12" r="3.2"/><path d="M12 4.5v2.4M12 17.1v2.4M4.5 12h2.4M17.1 12h2.4M6.7 6.7l1.7 1.7M15.6 15.6l1.7 1.7M17.3 6.7l-1.7 1.7M8.4 15.6l-1.7 1.7"/>'),
+  todo: S('<path d="M4.5 6.2h3v3h-3z"/><path d="M10.5 7.7H20"/><path d="M4.5 14.8h3v3h-3z"/><path d="M10.5 16.3H20"/>'),
+  artifact: S('<path d="M12 3.5l8 4.2v8.6l-8 4.2-8-4.2V7.7z"/><path d="M4 7.7l8 4.2 8-4.2M12 11.9v8.6"/>'),
+  model: S('<path d="M7 4.5h10a2.5 2.5 0 0 1 2.5 2.5v10a2.5 2.5 0 0 1-2.5 2.5H7A2.5 2.5 0 0 1 4.5 17V7A2.5 2.5 0 0 1 7 4.5z"/><path d="M9.5 2.5v2M14.5 2.5v2M9.5 19.5v2M14.5 19.5v2M2.5 9.5h2M2.5 14.5h2M19.5 9.5h2M19.5 14.5h2"/>'),
+  tokens: S('<ellipse cx="12" cy="6.2" rx="7.5" ry="2.7"/><path d="M4.5 6.2v5.6c0 1.5 3.4 2.7 7.5 2.7s7.5-1.2 7.5-2.7V6.2"/><path d="M4.5 11.8v5.6c0 1.5 3.4 2.7 7.5 2.7s7.5-1.2 7.5-2.7v-5.6"/>'),
+  clock: S('<circle cx="12" cy="12" r="8.2"/><path d="M12 7.6v4.6l3.2 2"/>'),
+  speed: S('<path d="M4.5 17.5a8 8 0 1 1 15 0"/><path d="M12 13.8l3.6-4.3M4.5 17.5h15"/>'),
+  steps: S('<path d="M10 13.2a4.6 4.6 0 0 0 6.4 0l1.8-1.8a4.6 4.6 0 0 0-6.4-6.4l-1 1"/><path d="M14 10.8a4.6 4.6 0 0 0-6.4 0l-1.8 1.8a4.6 4.6 0 0 0 6.4 6.4l1-1"/>'),
 };
 
 /* ---------- 一次对话（turn）状态 ---------- */
@@ -146,6 +149,9 @@ function showView(v: "home" | "chat" | "model" | "skills" | "tools"): void {
 function addSys(text: string, err = false): void {
   showView("chat");
   hideEmpty();
+  // 同一句状态提示不重复堆：慢模型重试时以前会连刷好几行一模一样的字
+  const last = chat.lastElementChild as HTMLElement | null;
+  if (last && last.classList.contains("sysline") && last.textContent === text) return;
   const d = document.createElement("div");
   d.className = "sysline" + (err ? " err" : "");
   d.textContent = text;
@@ -200,7 +206,6 @@ function compactSplit(done: boolean): void {
     scrollEnd();
     return;
   }
-  // 没有对应的开始线时，补一条完成提示
   showView("chat");
   hideEmpty();
   const d = document.createElement("div");
@@ -214,6 +219,16 @@ function compactSplit(done: boolean): void {
   d.append(info, txt);
   chat.appendChild(d);
   scrollEnd();
+}
+/**
+ * 压缩没有真的发生（历史太短/被停止）时，把「正在压缩上下文…」那条线整条撤掉。
+ * 以前这里会把它改成「压缩完成」，于是界面上留着一条「已压缩」，但历史一个字都没动。
+ */
+function compactSplitCancel(): void {
+  if (compactLine) {
+    compactLine.remove();
+    compactLine = null;
+  }
 }
 function setRunning(v: boolean): void {
   running = v;
@@ -1293,12 +1308,11 @@ function addAct(icon: string, labelKey: string, target: string, live: boolean): 
   d.innerHTML =
     '<div class="act-head">' + icon +
     '<span class="act-name" data-lang-key="' + labelKey + '"></span>' +
-    '<span class="act-target"></span><span class="act-live"></span><span class="sp"></span>' +
+    '<span class="act-target"></span><span class="sp"></span>' +
     (live ? '<span class="spin"></span>' : '') + '<span class="chev">›</span></div>' +
     '<div class="act-body"></div>';
   (d.querySelector(".act-name") as HTMLElement).textContent = t(labelKey);
   (d.querySelector(".act-target") as HTMLElement).textContent = target;
-  if (live) (d.querySelector(".act-live") as HTMLElement).textContent = t("actRunning");
   (d.querySelector(".act-head") as HTMLElement).addEventListener("click", () => d.classList.toggle("open"));
   body.appendChild(d);
   scrollEnd();
@@ -1315,10 +1329,8 @@ function actBadge(head: HTMLElement, text: string, cls: string): void {
   const b = document.createElement("span");
   b.className = "badge " + cls;
   b.textContent = text;
-  // 顺序：写文件 +147 -122（AI调用完成）——徽标加在状态文字前面
-  const live = head.querySelector(".act-live");
-  if (live) live.before(b);
-  else head.querySelector(".sp")?.before(b);
+  // 顺序：写文件 +147 -122 —— 徽标加在尾部空白前（状态文字已不再显示）
+  head.querySelector(".sp")?.before(b);
 }
 function actSection(labelKey: string, value: string, cls = "pre"): HTMLElement {
   const wrap = document.createElement("div");
@@ -1335,8 +1347,6 @@ function fillAct(d: HTMLDivElement | null, ok: boolean, preview: string, live = 
   if (!d) return;
   const head = d.querySelector(".act-head") as HTMLElement;
   head.querySelector(".spin")?.remove();
-  const liveEl = head.querySelector(".act-live") as HTMLElement | null;
-  if (liveEl) liveEl.textContent = ok ? t("actDone") : t("actFailed");
   if (meta?.kind === "edit" && live) {
     actBadge(head, "+" + (meta.added || 0), "add");
     actBadge(head, "-" + (meta.removed || 0), "del");
@@ -1380,10 +1390,9 @@ function fillAct(d: HTMLDivElement | null, ok: boolean, preview: string, live = 
     err.textContent = (meta?.error ? meta.error + (meta.hint ? "\n" + meta.hint : "") : preview);
     body.appendChild(err);
   }
-  if (live) {
-    if (ok) d.classList.remove("open");
-    else d.classList.add("open");
-  }
+  // 结束后一律自动收起：成功和失败都一样。
+  // 之前失败的命令会一直展开，一次报错就在对话里留一大块红框，往上翻全是屏障。
+  if (live) d.classList.remove("open");
 }
 function closeThink(): void {
   if (!curThinkAct) return;
@@ -1427,6 +1436,9 @@ function sealAnswer(): void {
 }
 function ensureAnswer(): void {
   if (curAnswer || !curTurn) return;
+  // AI 又开口说话了：前面这一串思考/工具调用立刻收成一行摘要（默认收起，点一下展开）。
+  // 位置就在这里：既不会把正在看的动作卡片提前藏掉，又保证「两段 AI 正文之间」的过程是折叠的。
+  foldActs(curTurn);
   curAnswer = document.createElement("div");
   curAnswer.className = "answer";
   (curTurn.querySelector(".turn-body") as HTMLElement).appendChild(curAnswer);
@@ -1507,11 +1519,55 @@ function finishTurn(reply: string): void {
   curAnswer!.innerHTML = renderMarkdown(text);
   appendTurnArtifacts(curTurn!, pendingTurnArtifacts);
   renderFoot(curTurn!.querySelector(".turn-body") as HTMLElement);
+  const done = curTurn!;
+  foldActs(done);
   curTurn = null;
   curAnswer = null;
   answerText = "";
   pendingTurnArtifacts = [];
   scrollEnd();
+}
+
+/**
+ * 过程折叠：一段回答与下一段回答之间的「思考 + 工具调用」全部收进一行摘要。
+ * 形状：AI 正文 → [思考了 3 次 · 调用了 5 次工具  ⌄] → AI 正文
+ * 默认收起，点一次展开完整记录（展开状态记在 DOM 上，不写 localStorage：重新生成时会重排）。
+ * 流式过程中不折叠（否则正看的工具卡片会突然消失），回合结束与历史回放时统一折叠。
+ */
+function foldActs(turn: HTMLElement | null): void {
+  if (!turn) return;
+  const body = turn.querySelector(".turn-body") as HTMLElement | null;
+  if (!body) return;
+  const kids = Array.from(body.children) as HTMLElement[];
+  let group: HTMLElement[] = [];
+  const flushGroup = (): void => {
+    if (!group.length) return;
+    const think = group.filter((x) => x.classList.contains("think")).length;
+    const tools = group.length - think;
+    const failed = group.filter((x) => x.classList.contains("has-error")).length;
+    const parts: string[] = [];
+    if (think) parts.push(t("procThink", { n: String(think) }));
+    if (tools) parts.push(t("procTools", { n: String(tools) }));
+    if (failed) parts.push(t("procFailed", { n: String(failed) }));
+    const box = document.createElement("div");
+    box.className = "proc";
+    box.innerHTML = '<div class="proc-head"><span class="proc-sum"></span><span class="sp"></span><span class="proc-chev">›</span></div><div class="proc-body"></div>';
+    (box.querySelector(".proc-sum") as HTMLElement).textContent = parts.join(" · ");
+    const inner = box.querySelector(".proc-body") as HTMLElement;
+    group[0].parentElement!.insertBefore(box, group[0]);
+    group.forEach((el) => inner.appendChild(el));
+    group = [];
+  };
+  kids.forEach((el) => {
+    if (el.classList.contains("act")) group.push(el);
+    else flushGroup();
+  });
+  flushGroup();
+  body.querySelectorAll<HTMLElement>(".proc-head").forEach((h) => {
+    if (h.dataset.bound) return;
+    h.dataset.bound = "1";
+    h.addEventListener("click", () => h.parentElement!.classList.toggle("open"));
+  });
 }
 
 /* ---------- 产物与变更：回合卡片 + 右侧栏 + 多格式预览 ---------- */
@@ -1947,6 +2003,8 @@ function renderHistory(hist: any[]): void {
       if (steps) f.appendChild(footItem(ICON.steps, steps + " " + t("statSteps")));
       body.appendChild(f);
     }
+    // 历史回放同样折叠：每次打开会话都和刚跑完时一个样子
+    foldActs(turn);
     turn = null; curTurn = null;
   };
   // 回合归属：所有消息（含工具结果）都带 turnIndex。切回合前先按旧号收尾，
@@ -2066,6 +2124,10 @@ function sanitizeReplayText(v: any): string {
     .replace(/```json[ \t]*\r?\n?[ \t]*\[\s*\][ \t]*\r?\n?```/gi, "")
     .replace(/@@TOOL\{[\s\S]*?\}@@/g, "")
     .replace(/\{\s*(?:read|write|edit|apply_patch|glob|grep|pwsh|job_list|job_output|job_kill|todo_write|ask_user_question|web_search|web_fetch|read_image|present|skill|office_edit|ppt_create|ppt_add_slide|doc_create|xlsx_create)\s*\}/g, "")
+    // 模型自造的「[系统消息] 请严格使用 JSON…」不是回答，别在回放里当成 AI 说的话
+    .split(/\r?\n/)
+    .filter((ln) => !/^[\s>*_`#-]*\[\s*系统(消息|提示|提示词)?\s*\]/.test(ln))
+    .join("\n")
     .trim();
 }
 /** 历史恢复：模型切换 / 压缩 / 系统提示 */
@@ -2319,6 +2381,29 @@ window.agent.onEvent((e: any) => {
       if (e.tasks) renderTasks(e.tasks);
       break;
     case "delta": appendAnswer(e.text); break;
+    // 一步结束：用主进程给的权威正文校正这一步的显示，并解除「协议块截断」状态。
+    // 之前 suppressStream 一旦因为正文里的 ```json 调用块置位就再不复位，之后每一步的文字都被丢掉，
+    // 界面上只剩工具卡片、回答停在半句话 —— 对话看起来就像被截断了。
+    case "step_end": {
+      // 只用权威正文覆盖「已经有内容的这一段」：纯工具步骤不能凭空造一个空 answer 块，
+      // 否则 DOM 里会夹进空段，回答与动作的交错顺序就乱了（折叠也会多出空组）。
+      if (typeof e.text === "string") {
+        const txt = e.text.trim();
+        if (txt) {
+          if (!curTurn) startTurn();
+          ensureAnswer();
+          answerText = e.text;
+          renderPending = false;
+          if (curAnswer) curAnswer.innerHTML = renderMarkdown(e.text);
+        } else if (curAnswer) {
+          answerText = "";
+          renderPending = false;
+          curAnswer.innerHTML = "";
+        }
+      }
+      suppressStream = false;
+      break;
+    }
     // 失败的模型尝试被丢弃：重试前清空当前回答与思考块，避免两段内容拼在一起
     case "answer_reset":
       answerText = "";
@@ -2356,10 +2441,20 @@ window.agent.onEvent((e: any) => {
       usageTurn.pt += e.pt || 0;
       usageTurn.ct += e.ct || 0;
       break;
-    case "status": addSys(e.key ? t(e.key, e.vars) : e.text); break;
+    case "status":
+      // 慢模型提示里的秒数取当前设置，别写死 60
+      if (e.key === "slowModel") addSys(t(e.key, { sec: String(cfg.idleTimeoutSec || 180) }));
+      else addSys(e.key ? t(e.key, e.vars) : e.text);
+      break;
     case "context_update": paintContext(e.context); break;
     case "compact_start": compactSplit(false); break;
+    case "compact_skip":
+      // 没有真正压缩：撤掉「正在压缩上下文…」，不要留下「已压缩」的假提示
+      compactSplitCancel();
+      break;
     case "compacted":
+      // applied === false 是旧版主进程的「空压缩」回报：一并忽略
+      if (e.applied === false) { compactSplitCancel(); break; }
       compactSplit(true);
       if (e.context) paintContext(e.context);
       break;
@@ -2925,7 +3020,8 @@ $("winClose").addEventListener("click", () => void api.invoke("winClose"));
 
 /* ---------- 首页 / 语言 / 设置 ---------- */
 $("btnChooseWd").addEventListener("click", async () => {
-  const r = await api.invoke("chooseWorkdir");
+  // 首页选目录 = 给「下一个新任务」定默认目录：不能顺手把已经打开的会话换走
+  const r = await api.invoke("chooseWorkdir", { bind: false });
   if (r?.ok) { cfg.workdir = r.path; updateWorkdirLabel(); }
 });
 /* 左侧栏折叠：整个隐藏，顶栏按钮恢复；状态本地持久化 */
@@ -2976,19 +3072,44 @@ document.addEventListener("click", (e) => {
   const t = e.target as HTMLElement;
   if (!$("userMenu").contains(t) && t !== $("userBtn") && !($("userBtn") as HTMLElement).contains(t)) closeUserMenu();
 });
-$("accessSel").addEventListener("change", () => {
-  cfg.accessMode = ($("accessSel") as HTMLSelectElement).value;
-  paintAccessSel();
-  void api.invoke("setAccessMode", cfg.accessMode);
-});
-/** 访问模式只影响下拉文字颜色：首页与设置里的两个下拉都要同步 data-mode */
-function paintAccessSel(): void {
-  for (const id of ["accessSel", "c_access"]) {
+/** 访问限制的三个入口：首页底部 / 对话框输入区 / 设置弹窗，任意一处改动三处同步 */
+const ACCESS_IDS = ["accessSel", "chatAccessSel", "c_access"] as const;
+/** 图标语义：开锁=完全访问 · 文件夹=仅工作区 · 眼睛=只读（都不是装饰，直接对应权限含义） */
+const SVG_ACC: Record<string, string> = {
+  full: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10.5" width="16" height="10" rx="2.5"/><path d="M8 10.5V7.2a4 4 0 0 1 7.6-1.7"/></svg>',
+  workspace: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7.2A1.8 1.8 0 0 1 4.8 5.4h4l2 2.2h8.4A1.8 1.8 0 0 1 21 9.4v8.4a1.8 1.8 0 0 1-1.8 1.8H4.8A1.8 1.8 0 0 1 3 17.8z"/><path d="M9.6 13.6l1.9 1.9 3.6-3.6"/></svg>',
+  readonly: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M2.2 12S5.8 5.8 12 5.8 21.8 12 21.8 12 18.2 18.2 12 18.2 2.2 12 2.2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>',
+};
+function accessSvg(mode: string): string {
+  return SVG_ACC[mode] || SVG_ACC.full;
+}
+/** 一次性把访问限制写到三个下拉 + 落库（persist=false 只用于回填界面） */
+function applyAccessMode(mode: string, persist = true): void {
+  const m = mode === "workspace" || mode === "readonly" ? mode : "full";
+  cfg.accessMode = m;
+  for (const id of ACCESS_IDS) {
     const sel = $(id) as HTMLSelectElement | null;
-    if (sel) sel.dataset.mode = sel.value || "full";
+    if (sel && sel.value !== m) sel.value = m;
+  }
+  paintAccessSel();
+  if (persist) void api.invoke("setAccessMode", m);
+}
+for (const id of ACCESS_IDS) {
+  $(id)?.addEventListener("change", (e) => {
+    const v = (e.target as HTMLSelectElement).value;
+    applyAccessMode(v);
+  });
+}
+/** 访问模式只影响收起态触发器的文字色（菜单项保持墨色）；顺带补一条语义提示 */
+function paintAccessSel(): void {
+  for (const id of ACCESS_IDS) {
+    const sel = $(id) as HTMLSelectElement | null;
+    if (!sel) continue;
+    const m = sel.value || "full";
+    sel.dataset.mode = m;
+    sel.title = t(m === "workspace" ? "accessWsTip" : m === "readonly" ? "accessRoTip" : "accessFullTip");
   }
 }
-$("c_access").addEventListener("change", paintAccessSel);
 $("btnLang").addEventListener("click", async () => {
   await toggleLang();
   applyStatic();
@@ -3092,6 +3213,7 @@ function openSettings(): void {
   ($("c_access") as HTMLSelectElement).value = cfg.accessMode || "full";
   paintAccessSel();
   ($("c_cache") as HTMLInputElement).value = String(cfg.cacheLimitMB ?? 500);
+  ($("c_idle") as HTMLInputElement).value = String(cfg.idleTimeoutSec ?? 180);
   ($("c_extra") as HTMLTextAreaElement).value = cfg.extraSystem || "";
   ($("c_fc") as HTMLInputElement).checked = !!cfg.disableFC;
   $("testResult").textContent = "";
@@ -3110,14 +3232,14 @@ $("btnSetSave").addEventListener("click", async () => {
     workdir: ($("c_wd") as HTMLInputElement).value.trim(),
     accessMode: ($("c_access") as HTMLSelectElement).value,
     cacheLimitMB: Math.max(0, parseInt(($("c_cache") as HTMLInputElement).value) || 0),
+    idleTimeoutSec: Math.max(30, Math.min(1800, parseInt(($("c_idle") as HTMLInputElement).value) || 180)),
     extraSystem: ($("c_extra") as HTMLTextAreaElement).value,
     disableFC: ($("c_fc") as HTMLInputElement).checked,
   };
   await api.invoke("saveConfig", partial);
   Object.assign(cfg, partial);
   updateWorkdirLabel();
-  ($("accessSel") as HTMLSelectElement).value = cfg.accessMode;
-  paintAccessSel();
+  applyAccessMode(cfg.accessMode || "full", false);
   $("setMask").classList.remove("show");
 });
 
@@ -3347,8 +3469,7 @@ async function refreshState(): Promise<any> {
   sessionArtifacts = Array.isArray(st.artifacts) ? st.artifacts : [];
   renderArtifactSidebar();
   updateWorkdirLabel();
-  ($("accessSel") as HTMLSelectElement).value = cfg.accessMode || "full";
-  paintAccessSel();
+  applyAccessMode(cfg.accessMode || "full", false);
   renderSidebarSkills();
   // 后台任务列表初始拉取（事件只推增量）
   void api.invoke("bgTaskList").then((r: any) => {
@@ -3448,8 +3569,11 @@ function openCselMenu(sel: HTMLSelectElement, btn: HTMLElement, wrap: HTMLElemen
   for (const opt of Array.from(sel.options)) {
     const it = document.createElement("div");
     it.className = "csel-item" + (opt.selected ? " sel" : "") + (opt.disabled ? " dis" : "");
-    // 访问限制菜单：每个选项按对应模式上三色（绿=仅工作目录 / 蓝=只读 / 红=完全访问）
-    if (sel.dataset.mode) it.dataset.mode = opt.value;
+    // 访问限制菜单：图标中性灰、文字墨色，颜色只留在收起态触发器上
+    if (sel.dataset.acc) {
+      const accTxt = (opt.textContent || "").trim();
+      it.innerHTML = '<span class="csel-acc">' + accessSvg(opt.value) + '</span><span class="csel-txt">' + esc(accTxt) + "</span>";
+    } else if (sel.dataset.mode) it.dataset.mode = opt.value;
     if (opt.dataset.mname) {
       // 唯一模型列表行：[锁头] 模型名 [高速胶囊][会员专享标签] … ×倍率 [选中勾]
       // 普通模型没有任何标签；高速模型才带两枚橙色徽标（样式参考「订阅优先」）
@@ -3463,7 +3587,7 @@ function openCselMenu(sel: HTMLSelectElement, btn: HTMLElement, wrap: HTMLElemen
         (opt.dataset.fast ? '<span class="csel-vip">' + esc(t("vipOnlyTag")) + "</span>" : "") +
         (opt.dataset.mul ? '<span class="csel-mul">×' + esc(opt.dataset.mul) + "</span>" : "") +
         (opt.selected ? '<span class="csel-ck">' + SVG_CK + "</span>" : "");
-    } else {
+    } else if (!sel.dataset.acc) {
       it.textContent = opt.textContent || "";
     }
     if (!opt.disabled) {
@@ -3543,7 +3667,14 @@ function enhanceSelect(sel: HTMLSelectElement): void {
   const label = btn.querySelector(".csel-label") as HTMLElement;
   const sync = (): void => {
     const opt = sel.selectedOptions[0];
-    if (opt?.dataset.mname) {
+    if (sel.dataset.acc) {
+      // 访问限制：触发器=图标+文字+模式色；菜单项只在 syncMenu 里画中性灰图标
+      const m = sel.value || "full";
+      const txt = (opt?.textContent || "").trim() || "—";
+      btn.dataset.mode = m;
+      label.classList.add("rich");
+      label.innerHTML = '<span class="csel-acc">' + accessSvg(m) + '</span><span class="csel-txt">' + esc(txt) + "</span>";
+    } else if (opt?.dataset.mname) {
       // 模型选择器按钮：[锁头] 模型名 [高速胶囊 ×倍率]，无线路后缀
       label.innerHTML =
         (opt.dataset.icon ? '<img class="csel-ico" src="' + esc(opt.dataset.icon) + '" alt="">' : "") +
@@ -3558,8 +3689,9 @@ function enhanceSelect(sel: HTMLSelectElement): void {
       label.classList.remove("rich");
     }
     if (sel.title) btn.title = sel.title;
-    // 访问限制三色：原生 select 被隐藏，颜色要同步到自绘按钮上（data-mode 由 paintAccessSel 写入）
-    if (sel.dataset.mode) btn.dataset.mode = sel.dataset.mode;
+    // 访问限制三色（已降饱和）：原生 select 被隐藏，颜色画在自绘按钮上（data-mode 由 paintAccessSel 写入）
+    if (sel.dataset.acc) btn.dataset.mode = sel.value || "full";
+    else if (sel.dataset.mode) btn.dataset.mode = sel.dataset.mode;
     else delete btn.dataset.mode;
     btn.disabled = sel.disabled;
   };

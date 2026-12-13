@@ -7,8 +7,18 @@
 <style>
 :root{
   --bg:#ffffff;--panel:#fff;--soft:#f7f8f7;--line:#e4e7e5;--txt:#1c1c1c;--sub:#8a908c;
-  --acc:#1c1c1c;--acc2:#1c1c1c;--acc-soft:#f2f4f3;--acc-line:#d9dfdb;--ok:#1c1c1c;--ok-soft:#eef1ef;
-  --warn:#8a908c;--bad:#e03131;--mono:'Cascadia Code',Consolas,monospace;
+  --acc:#1c1c1c;--acc2:#1c1c1c;--acc-soft:#f2f4f3;--acc-line:#d9dfdb;
+  /* 语义色统一降饱和：成功=灰绿 / 提示=灰褐 / 失败=砖红，全部与灰绿主界面同族 */
+  --ok:#3f6b4f;--ok-soft:#edf3ee;
+  --warn:#8a7a52;--warn-soft:#f6f2e9;
+  --bad:#b4453c;--bad-soft:#f9eeec;
+  /* 访问限制三档：只在收起态触发器上出现的低饱和语义色 */
+  --acc-full:#a3564b;--acc-ws:#4f7361;--acc-ro:#54677c;
+  /* 过程区（思考/工具）统一的一套“轻”参数：图标低对比、字重置灰，和正文拉开层级但不抢戏 */
+  --ico:#94a099;         /* 过程图标颜色：中性灰绿，和 --sub 同族 */
+  --ico-2:#aab4ae;       /* 次级控件（折叠箭头等） */
+  --proc-bg:#f8f9f8;     /* 过程详情底色，和 --soft 同族 */
+  --mono:'Cascadia Code',Consolas,monospace;
 }
 *{box-sizing:border-box}
 body{margin:0;height:100vh;display:flex;overflow:hidden;
@@ -84,8 +94,8 @@ body.side-collapsed #sideLeft{display:none}
 .side-user .su-info{min-width:0;flex:1}
 .side-user b{display:block;font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .side-user small{display:block;font-size:10.5px;color:var(--sub);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.side-pts{flex:0 0 auto;font-size:11px;padding:2px 8px;border-radius:999px;background:#ecfdf3;
-  color:#15803d;border:1px solid #bbf7d0;font-variant-numeric:tabular-nums}
+.side-pts{flex:0 0 auto;font-size:11px;padding:2px 8px;border-radius:999px;background:var(--ok-soft);
+  color:var(--ok);border:1px solid #cddccf;font-variant-numeric:tabular-nums}
 .side-pts.off{background:#f2f4f3;color:#87948c;border-color:var(--line)}
 /* 左下角用户菜单：账户详情与快捷入口同层，展开即可见，无需二次点击 */
 .user-menu{position:absolute;left:12px;bottom:66px;width:368px;max-height:min(78vh,720px);overflow-y:auto;
@@ -241,21 +251,21 @@ header .sp{flex:1}
 .glow-scene{position:absolute;inset:0;overflow:hidden;pointer-events:none}
 .glow{position:absolute;border-radius:50%;filter:blur(58px)}
 .glow.main{width:560px;height:300px;left:50%;top:calc(50% - 330px);transform:translateX(-50%);
-  background:radial-gradient(ellipse,rgba(34,197,94,.18),rgba(34,197,94,0) 70%)}
+  background:radial-gradient(ellipse,rgba(96,120,108,.13),rgba(96,120,108,0) 70%)}
 .glow.s1{width:170px;height:170px;left:calc(50% - 430px);top:calc(50% - 150px);
-  background:radial-gradient(circle,rgba(34,197,94,.13),rgba(34,197,94,0) 70%)}
+  background:radial-gradient(circle,rgba(96,120,108,.10),rgba(96,120,108,0) 70%)}
 .glow.s2{width:140px;height:140px;left:calc(50% + 330px);top:calc(50% - 190px);
-  background:radial-gradient(circle,rgba(34,197,94,.11),rgba(34,197,94,0) 70%)}
+  background:radial-gradient(circle,rgba(96,120,108,.08),rgba(96,120,108,0) 70%)}
 .glow.s3{width:190px;height:190px;left:calc(50% - 360px);top:calc(50% + 170px);
-  background:radial-gradient(circle,rgba(34,197,94,.10),rgba(34,197,94,0) 70%)}
+  background:radial-gradient(circle,rgba(96,120,108,.08),rgba(96,120,108,0) 70%)}
 .glow.s4{width:130px;height:130px;left:calc(50% + 380px);top:calc(50% + 150px);
-  background:radial-gradient(circle,rgba(34,197,94,.11),rgba(34,197,94,0) 70%)}
+  background:radial-gradient(circle,rgba(96,120,108,.08),rgba(96,120,108,0) 70%)}
 .home-center{width:min(760px,86%);transform:translateY(-24px);position:relative;z-index:1}
 .home-center h1{font-size:34px;letter-spacing:-.5px;text-align:center;margin:0 0 10px;font-weight:750;color:#1c1c1c}
 .home-center .home-sub{text-align:center;color:#87938b;font-size:14px;margin:0 0 30px;line-height:1.7}
 .home-box{border-radius:18px;background:#fff;border:1px solid #e3e9e5;
-  box-shadow:0 0 28px rgba(34,197,94,.16);overflow:hidden}
-.home-box:focus-within{border-color:#8fd6ab;box-shadow:0 0 36px rgba(34,197,94,.24)}
+  box-shadow:0 1px 3px rgba(25,35,40,.05),0 0 0 1px rgba(25,35,40,.03);overflow:hidden}
+.home-box:focus-within{border-color:#c3ccc7;box-shadow:0 1px 3px rgba(25,35,40,.05),0 0 0 1px rgba(25,35,40,.04)}
 .home-input{border:none;border-radius:18px 18px 0 0;background:#fff;padding:16px 18px 12px}
 #homeInp{width:100%;border:none;outline:none;resize:none;font-size:15px;line-height:1.6;color:var(--txt);
   background:transparent;min-height:76px;max-height:180px}
@@ -271,24 +281,25 @@ header .sp{flex:1}
   max-width:220px;min-width:0;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .wdbtn:hover{background:#e9ecef}
 #accessSel{flex:none;border:1px solid #e6e9ec;background:#f2f4f5;color:#1a1a1a;border-radius:8px;padding:6px 9px;font-size:12px;cursor:pointer;outline:none}
-/* 访问模式配色：仅工作目录=绿 / 只读=蓝 / 完全访问=红 */
-#accessSel[data-mode="workspace"],#c_access[data-mode="workspace"]{color:#15803d;font-weight:600}
-#accessSel[data-mode="readonly"],#c_access[data-mode="readonly"]{color:#2563eb;font-weight:600}
-#accessSel[data-mode="full"],#c_access[data-mode="full"]{color:#dc2626;font-weight:600}
-#accessSel option{background:#f6f7f8}
-#accessSel option[value="workspace"],#c_access option[value="workspace"]{color:#15803d}
-#accessSel option[value="readonly"],#c_access option[value="readonly"]{color:#2563eb}
-#accessSel option[value="full"],#c_access option[value="full"]{color:#dc2626}
-/* 下拉是自绘的（原生 select 被隐藏），所以颜色必须同时画在可见按钮与菜单项上 */
-.csel-btn[data-mode="workspace"],.home-foot .csel-btn[data-mode="workspace"],.csel-item[data-mode="workspace"]{color:#15803d;font-weight:600}
-.csel-btn[data-mode="readonly"],.home-foot .csel-btn[data-mode="readonly"],.csel-item[data-mode="readonly"]{color:#2563eb;font-weight:600}
-.csel-btn[data-mode="full"],.home-foot .csel-btn[data-mode="full"],.csel-item[data-mode="full"]{color:#dc2626;font-weight:600}
-.csel-item.sel[data-mode="workspace"]{background:#eaf6ee}
-.csel-item.sel[data-mode="readonly"]{background:#eaf0fd}
-.csel-item.sel[data-mode="full"]{background:#fdecec}
+/* 访问限制：颜色只出现在「收起态触发器」上；菜单项一律墨色，避免花花绿绿 */
+#accessSel,#chatAccessSel{flex:none;border:1px solid #e6e9ec;background:#f2f4f5;color:#1a1a1a;border-radius:8px;padding:6px 9px;font-size:12px;cursor:pointer;outline:none}
+#accessSel option,#chatAccessSel option,#c_access option{background:#f6f7f8;color:#1c1c1c}
+.csel-btn[data-mode="full"]{color:var(--acc-full)}
+.csel-btn[data-mode="workspace"]{color:var(--acc-ws)}
+.csel-btn[data-mode="readonly"]{color:var(--acc-ro)}
+.csel-btn[data-mode]{font-weight:600}
+.csel-acc{display:inline-flex;align-items:center;flex:none;color:inherit;opacity:.9}
+.csel-acc svg{width:14px;height:14px;display:block}
+/* 菜单项里的图标一律中性灰，文字不染色：只有选中底 */
+.csel-item .csel-acc{color:#9aa39d;opacity:1}
+.csel-item.sel .csel-acc{color:#5f6b64}
+/* 输入区一行控件等高：附件 / 访问限制 / 上下文环 / 模型 / 发送，同一圆角与描边 */
+.in-tools .csel-btn,.home-tools .csel-btn{height:36px;border-radius:10px;padding:0 11px;background:#fff;gap:7px}
+.in-tools .csel-btn:hover,.home-tools .csel-btn:hover{border-color:#c9cfc9;background:#f7f8f7}
+.in-tools #send,.in-tools #attachBtn{width:36px;height:36px}
 #homeSend{border:none;border-radius:50%;width:36px;height:36px;padding:0;display:inline-flex;align-items:center;justify-content:center;color:#fff;flex:none;
-  background:#22c55e;cursor:pointer;transition:.15s}
-#homeSend:hover{background:#16a34a}
+  background:#1c1c1c;cursor:pointer;transition:.15s}
+#homeSend:hover{background:#333}
 
 /* ---------- 对话区 ---------- */
 #chatView{flex:1;min-height:0;position:relative}
@@ -339,52 +350,63 @@ header .sp{flex:1}
 .turn-head .ts-status{font-weight:700;color:var(--txt)}
 .turn-head .ts-time{color:var(--sub)}
 .turn-head .sp{flex:1}
-.turn-head .chev{font-size:10px;transition:transform .2s;color:#9aa69f}
+.turn-head .chev{font-size:10px;transition:transform .2s;color:var(--ico-2)}
 .turn.collapsed .turn-body,.turn.collapsed .turn-artifacts{display:none}
 .turn.collapsed .chev{transform:rotate(-90deg)}
 .turn-body{padding:4px 0 0}
 .act{margin:1px 0}
-.act-head{display:flex;align-items:center;gap:9px;min-height:30px;padding:3px 7px;border-radius:7px;
-  font-size:13px;cursor:pointer}
-.act-head:hover{background:#f7f9f8}
-.act-head svg{flex:none;color:#6f8e80}
-.act-name{font-weight:650;color:#2f3a34;white-space:nowrap}
-.act-target{color:#98a49d;font-weight:400;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:58%}
+/* 动作行：整行是次要信息，图标只做“识别”，不做装饰——14px / 细描边 / 中性灰绿 */
+.act-head{display:flex;align-items:center;gap:8px;min-height:28px;padding:2px 7px 2px 5px;border-radius:6px;
+  font-size:12.5px;cursor:pointer;transition:background .12s}
+.act-head:hover{background:var(--soft)}
+.act-head svg{flex:none;width:14px;height:14px;stroke-width:1.35;color:var(--ico)}
+.act-name{font-weight:550;color:#333a36;white-space:nowrap;letter-spacing:.1px}
+.act-target{color:var(--sub);font-weight:400;font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:58%}
 .act-head .sp{flex:1}
-.act-head .act-live{font-size:12px;color:#8a968f;white-space:nowrap}
-.act.has-error .act-head .act-live{color:#dc2626}
-.act-head .chev{color:#a8b3ac;font-size:10px;transition:transform .2s}
+.act-head .chev{color:var(--ico-2);font-size:10px;transition:transform .2s}
 .act.open .chev{transform:rotate(90deg)}
-.act-body{display:none;margin:1px 0 8px 26px;padding:8px 11px;background:#f9faf9;border-radius:8px;
-  font-size:12px;line-height:1.6;color:#5a675f;white-space:pre-wrap;word-break:break-word;
+.act-body{display:none;margin:2px 0 8px 22px;padding:8px 11px;background:var(--proc-bg);border:1px solid var(--line);
+  border-radius:8px;
+  font-size:12px;line-height:1.65;color:#5f6a64;white-space:pre-wrap;word-break:break-word;
   max-height:320px;overflow:auto}
 .act.open .act-body{display:block}
-.act-body .lbl{font-size:11px;color:#93a099;margin:2px 0 3px}
+.act-body .lbl{font-size:11px;color:#9aa59f;margin:2px 0 3px}
 .act-body pre{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;word-break:break-all}
 .act-body .no-prev{font-size:11.5px;color:var(--sub);margin-bottom:5px;word-break:break-all}
 .act-body img{max-width:100%;max-height:200px;border-radius:7px;display:block;margin:4px 0}
-.act.think .act-body{color:#6b7c72;max-height:190px}
-.act .spin{width:12px;height:12px;border:2px solid #e2e4e6;border-top-color:#a6adb3;
+.act.think .act-body{color:#69726c;max-height:190px}
+.act .spin{width:11px;height:11px;border:1.5px solid var(--line);border-top-color:var(--ico-2);
   border-radius:50%;animation:sp .7s linear infinite;flex:none}
 @keyframes sp{to{transform:rotate(360deg)}}
-.act .badge{font-size:10.5px;color:var(--ok)}
+.act .badge{font-size:10.5px;color:#9aa59f;font-variant-numeric:tabular-nums}
 .act .badge.err{color:var(--bad)}
+/* 过程折叠：两段 AI 正文之间的思考/工具调用收成一行，点一下展开 */
+.proc{margin:1px 0}
+.proc-head{display:flex;align-items:center;gap:8px;min-height:26px;padding:2px 7px;border-radius:6px;
+  font-size:12px;color:var(--sub);cursor:pointer;user-select:none;transition:background .12s}
+.proc-head:hover{background:var(--soft)}
+.proc-head .sp{flex:1}
+.proc-sum{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.proc-chev{color:var(--ico-2);font-size:10px;transition:transform .2s}
+.proc.open .proc-chev{transform:rotate(90deg)}
+.proc-body{display:none;margin:2px 0 2px 8px;border-left:1px solid var(--line);padding-left:6px}
+.proc.open .proc-body{display:block}
 /* 会话中途切换模型的居中分割线（上下文压缩完成：中性色，与其他文字统一） */
 .model-split{display:flex;align-items:center;gap:8px;margin:16px 6px 10px;color:#9aa8a0;font-size:12.5px;user-select:none}
 .model-split.compact-split.done{color:#1c1c1c}
 .model-split.compact-split.done::before,.model-split.compact-split.done::after{background:#d7dcdf}
 .model-split::before,.model-split::after{content:"";flex:1;height:1px;background:var(--line)}
 .model-split .ms-info{display:inline-flex;align-items:center;color:#a8b6ae}
-.act .badge.add{color:#15803d;font-weight:700}
-.act .badge.del{color:#d43b32;font-weight:700}
-.act .badge.exit-ok{color:var(--ok);font-weight:650}
+.act .badge.add{color:var(--ok);font-weight:600}
+.act .badge.del{color:var(--bad);font-weight:600}
+.act .badge.exit-ok{color:#6d7a72;font-weight:500}
 .act.has-error .act-head{background:#fff4f3}
 .act-body .sec-lbl{font-size:11px;color:var(--sub);font-weight:650;margin:7px 0 3px}
 .act-body .cmdline{font-family:var(--mono);font-size:11.5px;color:var(--txt);background:#f1f3f2;
   border:1px solid var(--acc-line);padding:5px 8px;border-radius:6px;word-break:break-all;white-space:pre-wrap}
 .act-body .diffln{font-family:var(--mono);font-size:11px;color:#5f7167;white-space:pre-wrap;
   word-break:break-all;max-height:240px;overflow:auto;background:#fff;border-radius:6px;padding:6px 8px}
-.act-body .errbox{background:#fff1f0;border:1px solid #f2c3bf;color:#b42318;border-radius:7px;
+.act-body .errbox{background:var(--bad-soft);border:1px solid #eccfcb;color:var(--bad);border-radius:7px;
   padding:7px 9px;font-size:11.5px;margin:6px 0 0;white-space:pre-wrap;word-break:break-word}
 .answer{font-size:14px;line-height:1.75;color:var(--txt);padding:8px 2px 2px;word-break:break-word}
 .answer:empty{display:none}
@@ -421,9 +443,9 @@ header .sp{flex:1}
 .answer li>p{margin:2px 0}
 .answer li>ul,.answer li>ol{margin:3px 0}
 .answer li.task{list-style:none;margin-left:-18px}
-.answer li.task input{margin-right:6px;vertical-align:-1px;accent-color:#15803d}
-.answer a{color:#15803d;text-decoration:none;border-bottom:1px solid rgba(21,128,61,.28)}
-.answer a:hover{border-bottom-color:#15803d}
+.answer li.task input{margin-right:6px;vertical-align:-1px;accent-color:var(--ok)}
+.answer a{color:var(--ok);text-decoration:none;border-bottom:1px solid rgba(63,107,79,.3)}
+.answer a:hover{border-bottom-color:var(--ok)}
 .answer img{max-width:100%;border-radius:8px;margin:6px 0;display:block}
 .answer del{color:#8a948e}
 /* ---------- 产物 / 变更卡片 ---------- */
@@ -449,7 +471,7 @@ header .sp{flex:1}
 .artifact-diff-row{font-family:var(--mono);font-size:10px;margin-top:3px;white-space:nowrap;
   display:flex;align-items:center;gap:5px;font-style:normal}
 .artifact-diff-row b{font-weight:650}
-.artifact-diff-row .diff-add{color:#15803d}
+.artifact-diff-row .diff-add{color:var(--ok)}
 .artifact-diff-row .diff-del{color:#d1382c}
 .artifact-diff-row i{font-style:normal;color:#a8b2ab}
 .artifact-open{border:1px solid var(--acc-line);background:#fff;color:var(--acc);border-radius:7px;padding:4px 8px;
@@ -522,10 +544,10 @@ header .sp{flex:1}
 .sc-answer{margin-top:6px;font-size:12.5px;color:var(--acc);background:var(--acc-soft);border-radius:8px;padding:6px 9px;
   line-height:1.5;white-space:pre-wrap}
 #send{border:none;border-radius:50%;width:38px;height:38px;padding:0;display:inline-flex;align-items:center;justify-content:center;
-  background:#22c55e;color:#fff;cursor:pointer;flex:none;transition:.15s}
-#send:hover{background:#16a34a}
+  background:#1c1c1c;color:#fff;cursor:pointer;flex:none;transition:.15s}
+#send:hover{background:#333}
 /* 合并按钮：运行中同一位置变停止方块（仍为圆形，白方块 + 绿色外圈） */
-#send.stop{background:#22c55e;color:#fff}
+#send.stop{background:var(--acc-full);color:#fff}
 #send .ic-stop{display:none}
 #send.stop .ic-send{display:none}
 #send.stop .ic-stop{display:block}
@@ -635,8 +657,8 @@ header .sp{flex:1}
 .todo .box{width:17px;height:17px;flex:none;border-radius:50%;border:2px solid #cfd8d2;background:#fff;margin-top:1px;
   position:relative;z-index:1;display:flex;align-items:center;justify-content:center;font-size:10px;color:#fff;transition:.3s}
 .todo.doing{background:#f1f3f2}
-.todo.doing .box{border-color:#22c55e}
-.todo.doing .box i{width:8px;height:8px;border-radius:50%;background:#22c55e}
+.todo.doing .box{border-color:var(--warn)}
+.todo.doing .box i{width:8px;height:8px;border-radius:50%;background:var(--warn)}
 .todo.done .box{background:#eef1ef;border-color:#b9c4bd}
 .todo.done .box .ck{width:4px;height:8px;border:solid #5f6d65;border-width:0 2px 2px 0;transform:rotate(45deg) translate(-1px,-1px)}
 .todo.done .txt{color:#8c9891;text-decoration:line-through}
@@ -728,12 +750,12 @@ header .sp{flex:1}
 .artifact-modal-head .sub{margin:4px 0 0;font-size:11.5px;word-break:break-all}
 .artifact-close{margin-left:auto;border:none;background:#f2f4f3;color:var(--sub);width:28px;height:28px;border-radius:8px;
   font-size:18px;cursor:pointer;line-height:1;flex:none}
-.artifact-close:hover{background:#fff0ef;color:var(--bad)}
+.artifact-close:hover{background:var(--bad-soft);color:var(--bad)}
 #artifactPreviewBody{flex:1;min-height:0;overflow:auto;background:#f8faf9;padding:14px}
 .artifact-modal-foot{display:flex;align-items:center;gap:12px;padding:10px 18px;border-top:1px solid var(--line);background:var(--panel)}
 .artifact-modal-foot span{flex:1;color:var(--sub);font-size:11px;line-height:1.5}
 .preview-loading,.preview-error,.preview-note{padding:18px;text-align:center;color:var(--sub);font-size:12.5px}
-.preview-error{color:var(--bad);background:#fff3f2;border:1px solid #f2c8c4;border-radius:9px}
+.preview-error{color:var(--bad);background:var(--bad-soft);border:1px solid #eccfcb;border-radius:9px}
 .preview-note{padding:8px;text-align:left;color:#5f6b64;background:#f7f9f8;border-top:1px solid var(--line)}
 .preview-image{display:block;max-width:100%;max-height:calc(86vh - 150px);margin:0 auto;object-fit:contain;
   background:#fff;border-radius:10px;box-shadow:0 5px 24px rgba(0,0,0,.12)}
@@ -806,7 +828,7 @@ header .sp{flex:1}
 .mc-badge{font-size:10.5px;border-radius:20px;padding:2px 8px;white-space:nowrap}
 .mc-badge.cur{background:#eef1ef;color:#1c1c1c;font-weight:700}
 .mc-badge.ok{background:var(--ok-soft);color:var(--ok)}
-.mc-badge.bad{background:#fdecec;color:var(--bad)}
+.mc-badge.bad{background:var(--bad-soft);color:var(--bad)}
 .mc-badge.idle{background:#f1f3f2;color:#94a199}
 .mc-routes{font-size:11px;color:#7c8c82;margin:10px 0 8px;line-height:1.6;
   max-height:32px;overflow:hidden}
@@ -814,7 +836,7 @@ header .sp{flex:1}
 .mc-acts button{border:1px solid var(--line);background:#fff;border-radius:7px;padding:4px 10px;
   font-size:11.5px;color:#5a6b61;cursor:pointer}
 .mc-acts button:hover{border-color:#c3ccc7;color:#1c1c1c;background:#f2f4f3}
-.mc-acts button.danger:hover{border-color:var(--bad);color:var(--bad);background:#fff5f5}
+.mc-acts button.danger:hover{border-color:var(--bad);color:var(--bad);background:var(--bad-soft)}
 .mc-acts button:disabled{opacity:.5;cursor:default}
 /* 云端模型卡片：1:1 复刻模型广场 */
 .mcard.cm{display:flex;flex-direction:column}
@@ -988,10 +1010,10 @@ header .sp{flex:1}
 #oobe .oobe-lead{margin:0;font-size:14px;color:#5f6b64;line-height:2;white-space:pre-line;text-wrap:pretty}
 #oobe .oobe-foot{margin-top:auto;padding-bottom:60px;display:flex;flex-direction:column;align-items:center;gap:14px}
 #oobe .oobe-go{-webkit-app-region:no-drag;width:56px;height:56px;border:none;border-radius:50%;
-  background:#22c55e;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;
-  box-shadow:0 10px 26px rgba(34,197,94,.30);transition:transform .15s,background .15s}
-#oobe .oobe-go:hover{background:#1fb957;transform:translateX(2px)}
-#oobe .oobe-go:disabled{cursor:progress;background:#a7d9bb;box-shadow:none;transform:none}
+  background:#1c1c1c;color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;
+  box-shadow:0 10px 26px rgba(25,35,40,.18);transition:transform .15s,background .15s}
+#oobe .oobe-go:hover{background:#333;transform:translateX(2px)}
+#oobe .oobe-go:disabled{cursor:progress;background:#c9cfc9;box-shadow:none;transform:none}
 #oobe .oobe-go svg{width:24px;height:24px;display:block}
 #oobe .oobe-go.busy svg{display:none}
 #oobe .oobe-go.busy::after{content:"";width:20px;height:20px;border-radius:50%;
@@ -1033,7 +1055,7 @@ header .sp{flex:1}
     <button class="nav" id="navSearch"><span class="ni"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/></svg></span><span data-i18n="search">搜索</span></button>
     <button class="nav" id="navModel"><span class="ni"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><rect x="6" y="6" width="12" height="12" rx="2"/><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4"/></svg></span><span data-i18n="models">模型</span></button>
     <button class="nav" id="navTips"><span class="ni"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M9 18h6M10 21h4M8.5 15.5a6 6 0 1 1 7 0c-.7.5-1.1 1.3-1.2 2.5H9.7c-.1-1.2-.5-2-1.2-2.5z"/></svg></span><span data-i18n="tips">技巧</span></button>
-    <button class="nav" id="navTools"><span class="ni"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="3"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg></span><span data-i18n="tools">工具</span></button>
+    <button class="nav" id="navTools"><span class="ni"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94z"/></svg></span><span data-i18n="tools">工具</span></button>
     <div class="side-sec" data-i18n="recentChats">最近对话</div>
     <div id="convList"></div>
     <div class="side-user" id="userBtn" title="账户信息">
@@ -1128,9 +1150,9 @@ header .sp{flex:1}
           </div>
           <div class="home-foot">
             <button class="wdbtn" id="btnChooseWd" title="点击选择工作目录"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" style="vertical-align:-2px;margin-right:4px"><path d="M3 6h6l2 2h10v10H3z"/></svg><span data-i18n="workdirDefault">默认工作目录</span></button>
-            <select id="accessSel" title="访问限制">
+            <select id="accessSel" data-acc="1" title="访问限制">
               <option value="full" data-i18n="accessFull">完全访问</option>
-              <option value="workspace" data-i18n="accessWorkspace">仅工作目录</option>
+              <option value="workspace" data-i18n="accessWorkspace">仅工作区</option>
               <option value="readonly" data-i18n="accessReadonly">只读模式</option>
             </select>
           </div>
@@ -1153,6 +1175,11 @@ header .sp{flex:1}
                 <div class="tools-left">
                   <button id="attachBtn" data-i18n-title="attachTip" title="添加附件（任意格式；图片可直接给模型看）"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg></button>
                   <input type="file" id="fileInput" multiple hidden>
+                  <select id="chatAccessSel" data-acc="1" title="访问限制">
+                    <option value="full" data-i18n="accessFull">完全访问</option>
+                    <option value="workspace" data-i18n="accessWorkspace">仅工作区</option>
+                    <option value="readonly" data-i18n="accessReadonly">只读模式</option>
+                  </select>
                 </div>
                 <div class="tools-right">
                   <div class="ctx-slot">
@@ -1308,11 +1335,14 @@ header .sp{flex:1}
   <div id="testResult"></div>
   <div class="field"><label data-i18n="workdir">工作目录</label><input id="c_wd"></div>
   <div class="field"><label data-i18n="accessLimit">访问限制</label>
-    <select id="c_access"><option value="full" data-i18n="accessFull">完全访问</option><option value="workspace" data-i18n="accessWorkspace">仅工作目录</option><option value="readonly" data-i18n="accessReadonly">只读模式</option></select>
+    <select id="c_access" data-acc="1"><option value="full" data-i18n="accessFull">完全访问</option><option value="workspace" data-i18n="accessWorkspace">仅工作区</option><option value="readonly" data-i18n="accessReadonly">只读模式</option></select>
+    <small data-i18n="accessHint">仅工作区：工作区内直接动手，越界每次问你一次；只读：只能看不能改。</small>
   </div>
   <div class="field"><label data-i18n="cacheLimit">会话缓存上限（MB，0 = 不限制）</label><input id="c_cache" type="number" min="0" step="50"></div>
+  <div class="field"><label data-i18n="idleTimeout">无输出超时（秒，30–1800）</label><input id="c_idle" type="number" min="30" max="1800" step="30">
+    <small data-i18n="idleTimeoutHint">只有「一个字节都没收到」才算超时；模型慢就调大，默认 180 秒。</small></div>
   <div class="field"><label data-i18n="extraPrompt">自定义附加系统提示词</label><textarea id="c_extra" data-i18n-ph="extraPlaceholder" placeholder="例如：永远不要修改 C:\Windows 下的任何文件"></textarea></div>
-  <label class="chk"><input type="checkbox" id="c_fc"><span data-i18n="fcMode">强制 JSON 协议模式（模型不支持 Function Calling 时勾选）</span></label>
+  <label class="chk"><input type="checkbox" id="c_fc"><span data-i18n="fcMode">强制 JSON 协议模式（正常情况下会自动识别线路是否支持原生工具调用，只有确实识别不出来时才需要手动勾选）</span></label>
   <div class="field"><label data-i18n="customModels">自定义大模型</label>
     <div class="sub" style="margin:0 0 6px" data-i18n="customInSettings">用表单添加，无需手写 JSON。</div>
     <button class="hbtn sm" id="btnGotoModels" data-i18n="gotoModels">去模型管理添加</button>

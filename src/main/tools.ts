@@ -410,8 +410,52 @@ export function normalizeToolArgs(name: string, raw: any): { args: Record<string
 export function isToolDisabled(cfg: Config, name: string): boolean {
   return (cfg.disabledTools || []).includes(name);
 }
-export function toolsView(cfg: Config): any[] {
-  return TOOL_SCHEMAS.map((s) => ({
+/**
+ * 精简版工具 schema：小上下文模型（4K~8K）用。
+ * 只去掉给人看的说明文字（description/title），参数名、类型、必填、枚举、嵌套结构全部保留，
+ * 因此模型照样能把参数写对；体积通常降到原来的三分之一左右。
+ */
+export function compactToolSchemas(list: any[]): any[] {
+  const strip = (node: any): any => {
+    if (Array.isArray(node)) return node.map(strip);
+    if (!node || typeof node !== "object") return node;
+    const out: any = {};
+    for (const [k, v] of Object.entries(node)) {
+      if (k === "description" || k === "title" || k === "$schema" || k === "additionalProperties") continue;
+      out[k] = strip(v);
+    }
+    return out;
+  };
+  return list.map((t: any) => {
+    const fn = t?.function || {};
+    // 工具名之后紧跟最少量的用途提示：一个词也要留，否则模型不知道何时该用它
+    const head = String(fn.description || "").replace(/\s+/g, " ").split(/[.。;；]/)[0].slice(0, 48);
+    return {
+      type: "function",
+      function: {
+        name: fn.name,
+        ...(head ? { description: head } : {}),
+        parameters: strip(fn.parameters || { type: "object", properties: {} }),
+      },
+    };
+  });
+}
+
+/**
+ * 极小上下文（≤8K）模型只给核心工具：工具越多，小模型选错工具的概率越高。
+ * 核心集覆盖「看、改、跑、问、交付」这几件事，其余工具需要时由核心工具组合完成。
+ */
+export const CORE_TOOL_NAMES = new Set([
+  "read", "write", "edit", "apply_patch", "glob", "grep", "pwsh",
+  "todo_write", "ask_user_question", "present", "skill",
+  "job_list", "job_output", "job_kill",
+]);
+
+export function coreToolSchemas(list: any[]): any[] {
+  return list.filter((t: any) => CORE_TOOL_NAMES.has(String(t?.function?.name || "")));
+}
+
+export function toolsView(cfg: Config): any[] {  return TOOL_SCHEMAS.map((s) => ({
     name: s.function.name,
     desc: s.function.description,
     enabled: !isToolDisabled(cfg, s.function.name),
@@ -425,6 +469,23 @@ export function toolsTextPrompt(cfg: Config): string {
 }
 
 const DANGEROUS = /(rm\s+(-[a-z]*r[a-z]*f|-[a-z]*f[a-z]*r)|rd\s+\/s|rmdir\s+\/s|del\s+\/[sqf]|format\s+[a-z]:|Remove-Item\s+.*-Recurse|shutdown|diskpart|bcdedit|mkfs|dd\s+if=|reg\s+(add|delete)|taskkill\s+\/f|vssadmin|cipher\s+\/w|certutil\s+-del)/i;
+
+/** 会改动文件系统的命令特征（用于「仅工作区」判断这条命令是否要碰到目录外） */
+const WRITEY_CMD = /(?:^|[|;&\s(])(?:copy|copy-item|cp|move|move-item|mv|robocopy|xcopy|del|erase|rm|rmdir|remove-item|mkdir|new-item|ni|set-content|add-content|out-file|tee-object|rename-item|ren|attrib|icacls|takeown|reg\s+(?:add|delete)|new-itemproperty|set-itemproperty|expand-archive|compress-archive)\b|>>?\s*["']?(?:[A-Za-z]:[\\/]|\\\\)/i;
+
+/** 从命令里抠出工作目录之外的绝对路径（只认盘符路径与 UNC，够用且不误伤相对路径） */
+function outsidePathsInCommand(cmd: string, workdir: string): string[] {
+  const hits = new Set<string>();
+  const re = /(?:[A-Za-z]:[\\/]|\\\\[^\s"'|<>;]+)[^"'|<>;\r\n]*/g;
+  for (const m of cmd.match(re) || []) {
+    const raw = m.trim().replace(/[,\s]+$/, "");
+    if (!raw || !path.isAbsolute(raw)) continue;
+    try {
+      if (outsideWorkdir(workdir, raw)) hits.add(path.normalize(raw));
+    } catch { /* 忽略解析不了的路由 */ }
+  }
+  return [...hits].slice(0, 3);
+}
 
 const TEXT_EXT = new Set([
   ".txt", ".md", ".markdown", ".json", ".jsonl", ".jsonc", ".js", ".jsx", ".mjs", ".cjs",
@@ -510,15 +571,49 @@ function accessMode(host: ToolHost): string {
   return host.getConfig().accessMode || "full";
 }
 
+/** 访问限制的中文名（确认弹窗与系统提示共用一套说法） */
+export function accessLabel(mode: string): string {
+  return mode === "readonly" ? "只读" : mode === "workspace" ? "仅工作区" : "完全访问";
+}
+
+/**
+ * 越界闸门：工作目录之外的访问是否放行。
+ * - 完全访问：读越界直接放行；写越界仍要用户确认
+ * - 仅工作区：读/写越界都要用户逐次确认，确认后照常执行（不再一律拒绝）
+ * - 只读：写入在调用方更早的位置已被拒，这里只兜住读取
+ * 每次确认只对当前这一次操作生效，不做记忆。
+ */
+async function outsideGate(host: ToolHost, p: string, op: "读取" | "写入" | "修改" | "删除" | "运行命令"):
+  Promise<{ ok: boolean; msg?: string }> {
+  if (!p || !outsideWorkdir(host.workdir, p)) return { ok: true };
+  const mode = accessMode(host);
+  if (mode === "full" && op === "读取") return { ok: true };
+  const yes = await host.askConfirm(
+    `越界${op}确认`,
+    [
+      `访问限制：${accessLabel(mode)}`,
+      `Agent 想${op}工作目录之外的位置：`,
+      "",
+      p,
+      "",
+      `工作目录：${host.workdir}`,
+      "放行只对这一次操作有效，下次越界会再问一次。",
+    ].join("\n"),
+  );
+  if (yes) return { ok: true };
+  return { ok: false, msg: `用户没有放行这次越界${op}：${p}` };
+}
+
 async function readFileTool(host: ToolHost, args: any): Promise<string> {
   const rawPath = String(args.file_path ?? args.path ?? "");
   if (!rawPath.trim()) {
     return paramError("read", ["file_path"], "file_path 是空的，我没有拿到要读的文件路径", '{"file_path":"src/main.ts"}');
   }
   const p = resolvePath(host.workdir, rawPath);
-  if (accessMode(host) === "workspace" && outsideWorkdir(host.workdir, p)) {
-    return withMeta({ kind: "error", path: p, error: "工作目录外读取被拒绝" },
-      `读取失败：当前为「仅工作目录」模式，${p} 在工作目录之外。请把 path 改成工作目录内的相对路径，或请用户切换访问限制。`);
+  const gate = await outsideGate(host, p, "读取");
+  if (!gate.ok) {
+    return withMeta({ kind: "error", path: p, error: "越界读取未获放行" },
+      `读取失败：${p} 在工作目录之外，用户没有放行这一次读取。可以改读工作目录内的路径，或请用户在对话框/首页调整访问限制。`);
   }
   if (!fs.existsSync(p)) {
     return withMeta({ kind: "error", path: p, error: "文件不存在" },
@@ -587,13 +682,14 @@ async function officeEditTool(host: ToolHost, args: any): Promise<string> {
   const rawPath = String(args.path || "");
   if (!rawPath.trim()) return paramError("office_edit", ["path"], "path 是空的", '{"path":"报告.docx","find":"旧文","replace":"新文"}');
   const p = resolvePath(host.workdir, rawPath);
-  if (accessMode(host) === "workspace" && outsideWorkdir(host.workdir, p)) {
-    return withMeta({ kind: "error", path: p, error: "工作目录外写入被拒绝" },
-      `修改失败：当前为「仅工作目录」模式，${p} 在工作目录之外。`);
-  }
   if (accessMode(host) === "readonly") {
     return withMeta({ kind: "error", path: p, error: "只读模式禁止修改" },
       "修改失败：当前为只读模式，请用户切换到「完全访问」或「仅工作目录」后重试。");
+  }
+  const gate = await outsideGate(host, p, "修改");
+  if (!gate.ok) {
+    return withMeta({ kind: "error", path: p, error: "越界修改未获放行" },
+      `修改失败：${p} 在工作目录之外，用户没有放行这一次修改。`);
   }
   if (!fs.existsSync(p) || !fs.statSync(p).isFile()) {
     return withMeta({ kind: "error", path: p, error: "文件不存在" }, `修改失败：文件不存在 ${p}。`);
@@ -639,12 +735,11 @@ async function writeFileTool(host: ToolHost, args: any): Promise<string> {
       "写入失败：当前为只读模式，禁止写文件。请用户在首页切换到「完全访问」或「仅工作目录」后重试。");
   }
   if (outsideWorkdir(host.workdir, p)) {
-    if (mode === "workspace") {
-      return withMeta({ kind: "error", path: p, error: "工作目录外写入被拒绝" },
-        `写入失败：当前为「仅工作目录」模式，${p} 在工作目录之外。请把 path 改成工作目录内的路径。`);
+    const gate = await outsideGate(host, p, "写入");
+    if (!gate.ok) {
+      return withMeta({ kind: "error", path: p, error: "越界写入未获放行" },
+        `写入失败：${p} 在工作目录之外，用户没有放行这一次写入。可以改写到工作目录内，或请用户在对话框里放宽访问限制。`);
     }
-    const ok = await host.askConfirm("越界写入确认", "Agent 想把文件写到工作目录之外：\n\n" + p + "\n\n是否允许？");
-    if (!ok) return withMeta({ kind: "error", path: p, error: "用户拒绝越界写入" }, "写入失败：用户拒绝了越界写入。请在用户允许的工作目录内写文件。");
   }
 
   const hasOld = args.old_text !== undefined && String(args.old_text) !== "";
@@ -733,9 +828,19 @@ async function runCommandTool(host: ToolHost, args: any, signal?: AbortSignal): 
     return withMeta({ kind: "error", command: cmd, error: "只读模式禁止执行命令" },
       "命令执行失败：当前为只读模式，禁止执行命令。请用户在首页切换到「完全访问」或「仅工作目录」后重试。");
   }
+  // 仅工作区：命令明确要写到目录外的绝对路径时，先问一次（纯读取、相对路径不打扰）
+  if (accessMode(host) === "workspace") {
+    const outs = outsidePathsInCommand(cmd, host.workdir);
+    if (outs.length && WRITEY_CMD.test(cmd)) {
+      if (!(await outsideGate(host, outs[0], "运行命令")).ok) {
+        return withMeta({ kind: "error", command: cmd, error: "越界命令未获放行" },
+          `命令未执行：这条命令会改动工作目录之外的 ${outs[0]}，用户没有放行。请改到工作目录内操作。`);
+      }
+    }
+  }
+
   // 同时检查命令与标准输入，避免通过 `node -` / `python -` 把危险脚本藏进 stdin。
-  const dangerProbe = cmd + "\n" + stdinText;
-  if (DANGEROUS.test(dangerProbe)) {
+  const dangerProbe = cmd + "\n" + stdinText;  if (DANGEROUS.test(dangerProbe)) {
     const stdinPreview = hasStdin ? "\n\n标准输入（预览）：\n" + stdinText.slice(0, 2000) : "";
     const ok = await host.askConfirm("危险命令确认", "Agent 想执行以下命令（命中危险操作规则）：\n\n" + cmd + stdinPreview + "\n\n是否允许执行？");
     if (!ok) {
@@ -953,6 +1058,14 @@ export async function executeTool(host: ToolHost, name: string, args: any, signa
         result = await globTool(host, String(args.pattern || ""), String(args.path || ""));
         break;
       case "grep": {
+        const grepRaw = String(args.path || "");
+        const grepRoot = grepRaw.trim() ? resolvePath(host.workdir, grepRaw) : host.workdir;
+        if (!(await outsideGate(host, grepRoot, "读取")).ok) {
+          result = withMeta({ kind: "error", error: "越界读取未获放行" },
+            `搜索失败：${grepRoot} 在工作目录之外，用户没有放行这一次读取。`);
+          ok = false;
+          break;
+        }
         const r = await grepFilesTool(host.workdir, {
           pattern: String(args.pattern || ""),
           path: String(args.path || ""),
@@ -1031,6 +1144,11 @@ export async function executeTool(host: ToolHost, name: string, args: any, signa
           ok = false;
           break;
         }
+        if (!(await outsideGate(host, p, "写入")).ok) {
+          result = withMeta({ kind: "error", path: p, error: "越界写入未获放行" }, `创建失败：${p} 在工作目录之外，用户没有放行这一次写入。`);
+          ok = false;
+          break;
+        }
         if (!Array.isArray(args.slides) || !args.slides.length) {
           result = paramError("ppt_create", ["slides"], "slides 为空，至少要一页",
             '{"path":"汇报.pptx","title":"标题","slides":[{"layout":"title","title":"标题","subtitle":"副标题"},{"layout":"content","title":"页标题","bullets":["要点"]},{"layout":"end","title":"谢谢观看"}]}');
@@ -1070,6 +1188,11 @@ export async function executeTool(host: ToolHost, name: string, args: any, signa
         }
         if (accessMode(host) === "readonly") {
           result = withMeta({ kind: "error", error: "只读模式禁止修改" }, "追加失败：当前为只读模式。");
+          ok = false;
+          break;
+        }
+        if (!(await outsideGate(host, p, "修改")).ok) {
+          result = withMeta({ kind: "error", path: p, error: "越界修改未获放行" }, `追加失败：${p} 在工作目录之外，用户没有放行这一次修改。`);
           ok = false;
           break;
         }
@@ -1143,7 +1266,7 @@ export async function executeTool(host: ToolHost, name: string, args: any, signa
         if (!raw || !/\.docx$/i.test(raw)) { result = paramError("doc_create", ["path"], "path 必须是以 .docx 结尾的路径", '{"path":"报告.docx","title":"报告","sections":[{"heading":"一、背景","text":"..."}]}'); ok = false; break; }
         if (accessMode(host) === "readonly") { result = withMeta({ kind: "error", error: "只读模式禁止写入" }, "创建失败：当前为只读模式。"); ok = false; break; }
         const p = resolvePath(host.workdir, raw);
-        if (accessMode(host) === "workspace" && outsideWorkdir(host.workdir, p)) { result = withMeta({ kind: "error", error: "工作目录外写入被拒绝" }, `创建失败：${p} 在工作目录之外。`); ok = false; break; }
+        if (!(await outsideGate(host, p, "写入")).ok) { result = withMeta({ kind: "error", error: "越界写入未获放行" }, `创建失败：${p} 在工作目录之外，用户没有放行这一次写入。`); ok = false; break; }
         if (!Array.isArray(args.sections) || !args.sections.length) { result = paramError("doc_create", ["sections"], "sections 不能为空", '{"sections":[{"heading":"一、背景","text":"内容"}]}'); ok = false; break; }
         try {
           const sections = args.sections.slice(0, 80).map(normalizeSection);
@@ -1166,7 +1289,7 @@ export async function executeTool(host: ToolHost, name: string, args: any, signa
         if (!raw || !/\.xlsx$/i.test(raw)) { result = paramError("xlsx_create", ["path"], "path 必须是以 .xlsx 结尾的路径", '{"path":"报表.xlsx","sheets":[{"name":"数据","rows":[["A",1]]}]}'); ok = false; break; }
         if (accessMode(host) === "readonly") { result = withMeta({ kind: "error", error: "只读模式禁止写入" }, "创建失败：当前为只读模式。"); ok = false; break; }
         const p = resolvePath(host.workdir, raw);
-        if (accessMode(host) === "workspace" && outsideWorkdir(host.workdir, p)) { result = withMeta({ kind: "error", error: "工作目录外写入被拒绝" }, `创建失败：${p} 在工作目录之外。`); ok = false; break; }
+        if (!(await outsideGate(host, p, "写入")).ok) { result = withMeta({ kind: "error", error: "越界写入未获放行" }, `创建失败：${p} 在工作目录之外，用户没有放行这一次写入。`); ok = false; break; }
         if (!Array.isArray(args.sheets) || !args.sheets.length) { result = paramError("xlsx_create", ["sheets"], "sheets 不能为空", '{"sheets":[{"name":"销售","columns":[{"header":"月份"}],"rows":[["1月"]]}]}'); ok = false; break; }
         try {
           const sheets: SheetSpec[] = args.sheets.slice(0, 20).map((s: any) => {
@@ -1239,11 +1362,10 @@ async function editTool(host: ToolHost, rawPath: string, oldS: string, newS: str
     return withMeta({ kind: "error", path: p, error: "只读模式禁止写入" }, "编辑失败：当前为只读模式。请切换到「仅工作目录」或「完全访问」后重试。");
   }
   if (outsideWorkdir(host.workdir, p)) {
-    if (mode === "workspace") {
-      return withMeta({ kind: "error", path: p, error: "工作目录外写入被拒绝" }, `编辑失败：${p} 在工作目录之外，当前为「仅工作目录」模式。`);
+    const gate = await outsideGate(host, p, "修改");
+    if (!gate.ok) {
+      return withMeta({ kind: "error", path: p, error: "越界修改未获放行" }, `编辑失败：${p} 在工作目录之外，用户没有放行这一次修改。`);
     }
-    const ok = await host.askConfirm("越界编辑确认", "Agent 想修改工作目录之外的文件：\n\n" + p + "\n\n是否允许？");
-    if (!ok) return withMeta({ kind: "error", path: p, error: "用户拒绝越界编辑" }, "编辑失败：用户拒绝了越界修改。");
   }
   if (!fs.existsSync(p) || !fs.statSync(p).isFile()) {
     return withMeta({ kind: "error", path: p, error: "文件不存在" }, `编辑失败：文件不存在 ${p}。新建文件请用 write 工具。`);
@@ -1295,7 +1417,8 @@ async function applyPatchTool(host: ToolHost, input: string): Promise<string> {
     if (!add && !del && !upd) { i++; continue; }
     if (add) {
       const p = abs(add[1]);
-      if (outsideWorkdir(host.workdir, p) && mode === "workspace") return withMeta({ kind: "error", error: "工作目录外写入被拒绝" }, `补丁失败：${p} 在工作目录之外。`);
+      const gateAdd = await outsideGate(host, p, "写入");
+      if (!gateAdd.ok) return withMeta({ kind: "error", error: "越界写入未获放行" }, `补丁失败：${p} 在工作目录之外，用户没有放行这一次写入。`);
       const buf: string[] = [];
       i++;
       while (i < rawLines.length && !rawLines[i].startsWith("*** ")) {
@@ -1309,6 +1432,8 @@ async function applyPatchTool(host: ToolHost, input: string): Promise<string> {
     }
     if (del) {
       const p = abs(del[1]);
+      const gateDel = await outsideGate(host, p, "删除");
+      if (!gateDel.ok) return withMeta({ kind: "error", error: "越界删除未获放行" }, `补丁失败：${p} 在工作目录之外，用户没有放行这一次删除。`);
       if (fs.existsSync(p)) fs.unlinkSync(p);
       results.push(`删除 ${path.relative(host.workdir, p) || p}`);
       i++;
@@ -1318,6 +1443,8 @@ async function applyPatchTool(host: ToolHost, input: string): Promise<string> {
     if (!upd) { i++; continue; }
     const p = abs(upd[1]);
     if (!fs.existsSync(p)) return withMeta({ kind: "error", path: p, error: "文件不存在" }, `补丁失败：${p} 不存在，无法更新。`);
+    const gateUpd = await outsideGate(host, p, "修改");
+    if (!gateUpd.ok) return withMeta({ kind: "error", path: p, error: "越界修改未获放行" }, `补丁失败：${p} 在工作目录之外，用户没有放行这一次修改。`);
     let cur = decode(fs.readFileSync(p));
     i++;
     let moveTo = "";
@@ -1358,6 +1485,8 @@ async function applyPatchTool(host: ToolHost, input: string): Promise<string> {
     fs.writeFileSync(p, cur, "utf-8");
     if (moveTo) {
       const target = abs(moveTo);
+      const gateMove = await outsideGate(host, target, "写入");
+      if (!gateMove.ok) return withMeta({ kind: "error", error: "越界移动未获放行" }, `补丁失败：${target} 在工作目录之外，用户没有放行这一次移动。`);
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.renameSync(p, target);
       results.push(`更新并移动 ${path.relative(host.workdir, target) || target}`);
@@ -1396,8 +1525,8 @@ async function globTool(host: ToolHost, pattern: string, rawPath: string): Promi
   if (!pattern.trim()) return paramError("glob", ["pattern"], "pattern 是空的", '{"pattern":"**/*.ts","path":"src"}');
   const root = rawPath.trim() ? resolvePath(host.workdir, rawPath) : host.workdir;
   if (!fs.existsSync(root)) return withMeta({ kind: "error", path: root, error: "目录不存在" }, `目录不存在：${root}`);
-  if (outsideWorkdir(host.workdir, root) && accessMode(host) === "workspace") {
-    return withMeta({ kind: "error", error: "工作目录外访问被拒绝" }, `查找失败：${root} 在工作目录之外。`);
+  if (!(await outsideGate(host, root, "读取")).ok) {
+    return withMeta({ kind: "error", error: "越界读取未获放行" }, `查找失败：${root} 在工作目录之外，用户没有放行这一次读取。`);
   }
   const { re, basename } = globToRegex(pattern.replace(/\\/g, "/"));
   const skip = new Set(["node_modules", ".git", "dist", "out", "build", ".next", ".cache", "__pycache__", ".venv", "venv"]);
@@ -1439,8 +1568,8 @@ async function readImageTool(host: ToolHost, args: any): Promise<string> {
     p = saved;
   } else {
     p = resolvePath(host.workdir, raw);
-    if (accessMode(host) === "workspace" && outsideWorkdir(host.workdir, p)) {
-      return withMeta({ kind: "error", error: "工作目录外访问被拒绝" }, `读取图片失败：${p} 在工作目录之外。`);
+    if (!(await outsideGate(host, p, "读取")).ok) {
+      return withMeta({ kind: "error", error: "越界读取未获放行" }, `读取图片失败：${p} 在工作目录之外，用户没有放行这一次读取。`);
     }
   }
   if (!isSupportedImage(p)) return withMeta({ kind: "error", error: "格式不支持" }, `读取图片失败：${p} 不是支持的图片格式。`);

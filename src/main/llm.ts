@@ -48,6 +48,25 @@ export interface StreamOpts {
   onReasoning: (t: string) => void;
   /** 收到任意字节（含 tool_calls 参数分片）都回调：用于刷新空转看门狗，长参数生成不算卡死 */
   onActivity?: () => void;
+  /** 覆盖线路默认温度（按模型适配档位下发；不传沿用线路配置） */
+  temperature?: number;
+  /** 是否下发推理等级参数：部分上游（本地小模型等）不认识 reasoning_effort，给了反而跑偏 */
+  sendEffort?: boolean;
+}
+
+/**
+ * 各家的「思考过程」字段名不统一：
+ * reasoning_content（DeepSeek/Moonshot）、reasoning（OpenRouter 系）、thinking（GLM/Qwen 系）、
+ * thought（部分 Gemini 兼容层）。这里统一识别，否则某些模型的思考面板会一直是空的。
+ */
+function reasoningOf(delta: any): string {
+  if (!delta || typeof delta !== "object") return "";
+  const v = delta.reasoning_content ?? delta.reasoning ?? delta.thinking ?? delta.thought;
+  if (typeof v === "string") return v;
+  // reasoning 偶尔是对象/数组（明细式思考），拼成纯文本
+  if (Array.isArray(v)) return v.map((x: any) => (typeof x === "string" ? x : String(x?.text || x?.content || ""))).join("");
+  if (v && typeof v === "object") return String((v as any).text || (v as any).content || "");
+  return "";
 }
 
 /**
@@ -170,10 +189,10 @@ export async function chatStream(o: StreamOpts): Promise<StreamResult> {
     model: route.model,
     messages: o.messages,
     stream: true,
-    temperature: route.temperature,
+    temperature: typeof o.temperature === "number" ? o.temperature : route.temperature,
     stream_options: { include_usage: true },
   };
-  applyEffort(body, route);
+  if (o.sendEffort !== false) applyEffort(body, route);
   if (o.toolsSchema && o.toolsSchema.length) body.tools = o.toolsSchema;
 
   const resp = await fetch(route.baseUrl + "/chat/completions", {
@@ -224,7 +243,8 @@ export async function chatStream(o: StreamOpts): Promise<StreamResult> {
       if (!choice) continue;
       if (choice.finish_reason) finishReason = String(choice.finish_reason);
       const delta = choice.delta || {};
-      if (delta.reasoning_content) o.onReasoning(String(delta.reasoning_content));
+      const think = reasoningOf(delta);
+      if (think) o.onReasoning(think);
       if (delta.content) {
         content += String(delta.content);
         o.onDelta(String(delta.content));

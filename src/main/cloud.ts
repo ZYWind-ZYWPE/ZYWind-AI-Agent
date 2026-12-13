@@ -489,7 +489,9 @@ export class CloudAccount {
         if (choice?.finish_reason) finishReason = String(choice.finish_reason);
         const delta = choice?.delta;
         if (!delta) continue;
-        if (delta.reasoning_content) o.onReasoning(String(delta.reasoning_content));
+        // 各家思考字段名不统一（reasoning_content / reasoning / thinking / thought），挨个认
+        const think = delta.reasoning_content ?? delta.reasoning ?? delta.thinking ?? delta.thought;
+        if (think) o.onReasoning(typeof think === "string" ? think : String((think as any)?.text || ""));
         if (delta.content) {
           const piece = String(delta.content);
           content += piece;
@@ -513,6 +515,8 @@ export class CloudAccount {
           content += String(msg.content);
           o.onDelta(String(msg.content));
         }
+        const wholeThink = msg?.reasoning_content ?? msg?.reasoning ?? msg?.thinking ?? msg?.thought;
+        if (wholeThink) o.onReasoning(typeof wholeThink === "string" ? wholeThink : String((wholeThink as any)?.text || ""));
         if (Array.isArray(msg?.tool_calls)) collectToolCalls(msg.tool_calls, calls);
       } catch { /* 不是 JSON：按空回复处理 */ }
     }

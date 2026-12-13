@@ -10,6 +10,7 @@ export interface Config {
   accessMode: "full" | "workspace" | "readonly"; // 访问限制：完全 / 仅工作目录 / 只读
   maxSteps: number;
   cacheLimitMB: number;        // 会话缓存上限（MB），0 = 不限制
+  idleTimeoutSec: number;      // 单次请求「完全没有输出」的中断阈值（秒）：模型慢就调大
   extraSystem: string;         // 自定义附加系统提示词
   disableFC: boolean;          // 强制 JSON 协议模式（禁用原生 Function Calling）
   disabledTools: string[];     // 用户禁用的工具名
@@ -23,6 +24,7 @@ const DEFAULTS: Config = {
   accessMode: "full",
   maxSteps: 40,
   cacheLimitMB: 500,
+  idleTimeoutSec: 180,   // 3 分钟：慢模型（云端排队 + 长思考）不该被 60 秒误判成卡死
   extraSystem: "",
   disableFC: false,
   disabledTools: [],
@@ -79,6 +81,9 @@ export function loadConfig(): Config {
   } catch { /* 忽略 */ }
   cfg.maxSteps = Math.max(3, Math.min(200, cfg.maxSteps || 40));
   cfg.cacheLimitMB = Math.max(0, Number(cfg.cacheLimitMB) || 0);
+  // 空转中断阈值：30 秒 ~ 30 分钟，缺省 180 秒。取值只影响「完全没有任何输出」的判定，
+  // 流式过程中只要有一个字节到达就会重新计时，所以调大不会让真正卡死的请求白等。
+  cfg.idleTimeoutSec = Math.max(30, Math.min(1800, Number(cfg.idleTimeoutSec) || 180));
   return cfg;
 }
 

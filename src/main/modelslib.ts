@@ -8,12 +8,57 @@ import { normalizeRoute } from "./llm";
 import type { Config } from "./store";
 import type { ModelDef, NormalizedRoute, CustomModelConf } from "./types";
 
+/**
+ * 列表头部的固定模型（主力模型）：MiniMax 三家按 M4 → M3.1 Flash → M3 排，
+ * 顺序即推荐顺序，用户打开模型列表第一眼就能选到主力模型。
+ */
+const PINNED: RegExp[] = [
+  /minimax.*m4/i,
+  /minimax.*m3[._-]?1/i,
+  /minimax.*m3(?!\s*[._-]?\s*1)/i,
+];
+
+/**
+ * 一个模型的可用性画像，用来给「剩下的模型」排序：
+ * - rate：服务端健康探测的成功率（0-100，越大越好；新线路只有 1 个样本也照用）
+ * - latency：健康探测的首字延迟（越小越好）
+ * - down：所有线路都被锁 / 没有可用线路时排到最后
+ */
+function availabilityOf(m: ModelDef): { pinned: number; has: number; rate: number; latency: number; down: number } {
+  const hay = [m.id, m.name, ...(m.routes || []).map((r) => r.model)].filter(Boolean).join(" ");
+  const pinned = PINNED.findIndex((re) => re.test(hay));
+  const routes = m.routes || [];
+  let rate = -1, latency = Number.POSITIVE_INFINITY, usable = false;
+  for (const r of routes) {
+    const h: any = (r as any).health;
+    if (h && typeof h.status === "number") {
+      rate = Math.max(rate, h.status);
+      if (typeof h.latencyMs === "number") latency = Math.min(latency, h.latencyMs);
+    }
+    if (!(r as any).locked) usable = true;
+  }
+  return { pinned: pinned < 0 ? 99 : pinned, has: rate < 0 ? 0 : 1, rate, latency, down: usable ? 0 : 1 };
+}
+
+/** 排序：MiniMax 三家固定最前，其余按可用性（健康分 → 延迟 → 原顺序） */
+export function sortModels(list: ModelDef[]): ModelDef[] {
+  const scored = list.map((m, i) => ({ m, i, a: availabilityOf(m) }));
+  scored.sort((x, y) => {
+    if (x.a.pinned !== y.a.pinned) return x.a.pinned - y.a.pinned;
+    if (x.a.down !== y.a.down) return x.a.down - y.a.down;
+    if (x.a.has !== y.a.has) return y.a.has - x.a.has;      // 有健康数据的排前面
+    if (x.a.rate !== y.a.rate) return y.a.rate - x.a.rate;  // 成功率高的靠前
+    if (x.a.latency !== y.a.latency) return x.a.latency - y.a.latency; // 快的不掉队
+    return x.i - y.i;                                       // 稳定：保持服务端原顺序
+  });
+  return scored.map((x) => x.m);
+}
+
 export class ModelLibrary {
   models: ModelDef[] = [];
   private devModels: ModelDef[] = [];
   private customModels: ModelDef[] = [];
   private cloudModels: ModelDef[] = [];
-
   constructor(private onChange: () => void) {}
 
   /** 仅自验使用：命令行显式传 --dev-models 时才合并本地清单，正式安装包永不加载 */
@@ -29,7 +74,7 @@ export class ModelLibrary {
   }
 
   private rebuild(): void {
-    this.models = [...this.devModels, ...this.customModels, ...this.cloudModels];
+    this.models = sortModels([...this.devModels, ...this.customModels, ...this.cloudModels]);
   }
 
   /** 只加载用户自定义模型；云端模型等登录后下发 */

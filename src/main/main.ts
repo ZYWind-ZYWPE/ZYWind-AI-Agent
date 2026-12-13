@@ -321,7 +321,12 @@ if (!gotLock) {
         const partial = a[0] || {};
         // 允许清空工作目录：清空 = 回退到默认目录，UI 显示「请选择工作目录」
         Object.assign(cfg, partial);
-        if (partial.disableFC !== undefined) agent.modeFC = partial.disableFC ? "json" : "native";
+        if (partial.disableFC !== undefined) {
+          agent.modeFC = partial.disableFC ? "json" : "native";
+          // 用户手动取消「强制 JSON 协议」= 明确要求走原生调用：清掉自动降级留下的线路标记，
+          // 否则勾选框关了、行为却还是文本协议，看着像开关坏了。
+          if (!partial.disableFC) agent.clearFcMarks();
+        }
         if (partial.workdir !== undefined) {
           const wd = effectiveWorkdir(cfg);
           try { fs.mkdirSync(wd, { recursive: true }); memoryRoot(wd); seedSkills(wd); } catch { /* 忽略 */ }
@@ -420,7 +425,8 @@ if (!gotLock) {
         if (!target) target = createAgent(id);
         if (target !== agent) {
           agent = target;
-          persistConfig(cfg); // 构造/切换可能已按会话目录更新 workdir，落盘
+          // 注意：这里不再 persistConfig。构造/切换会把内存里的 workdir 跟到会话目录（工具、技能、
+          // 产物路径都要用它），但「默认目录」是用户自己定的，不该被一次打开会话就改写落盘。
         }
         agent.emitSession(); // 以 active=true 的事件把目标会话状态推给渲染层
         return { ok: true };
@@ -452,31 +458,40 @@ if (!gotLock) {
 
       case "chooseWorkdir": {
         if (!win || win.isDestroyed()) return { ok: false };
+        // a[0] = { bind?: boolean }：首页「新建任务」里选目录只改默认目录，不动已打开会话
+        const opt: any = (a[0] && typeof a[0] === "object") ? a[0] : {};
+        const bind = opt.bind !== false;
         const r = await dialog.showOpenDialog(win, {
           title: "选择工作目录",
           properties: ["openDirectory", "createDirectory"],
           defaultPath: cfg.workdir,
         });
         if (r.canceled || !r.filePaths[0]) return { ok: false };
+        // 不绑定当前会话时：先把老会话现在实际用的目录钉住，避免它跟着全局默认值漂走
+        if (!bind && !agent.draft) agent.pinWorkdir();
         cfg.workdir = r.filePaths[0];
         try {
           fs.mkdirSync(cfg.workdir, { recursive: true });
           memoryRoot(effectiveWorkdir(cfg)); seedSkills(effectiveWorkdir(cfg));
         } catch { /* 忽略 */ }
-        agent.bindWorkdir(cfg.workdir);
+        // 草稿会话（还没发消息的新任务）才跟着走：它就是这次新建的任务
+        if (bind || agent.draft) agent.bindWorkdir(cfg.workdir);
         persistConfig(cfg);
-        return { ok: true, path: cfg.workdir };
+        return { ok: true, path: cfg.workdir, bound: bind || agent.draft };
       }
 
       case "setWorkdir": {
+        const opt: any = (a[1] && typeof a[1] === "object") ? a[1] : {};
+        const bind = opt.bind !== false;
         const p = String(a[0] || "").trim();
+        if (!bind && !agent.draft) agent.pinWorkdir();
         cfg.workdir = p; // 允许清空：回退到默认工作目录
         const wd = effectiveWorkdir(cfg);
         try {
           fs.mkdirSync(wd, { recursive: true });
           memoryRoot(wd); seedSkills(wd);
         } catch { /* 忽略 */ }
-        agent.bindWorkdir(wd);
+        if (bind || agent.draft) agent.bindWorkdir(wd);
         persistConfig(cfg);
         return { ok: true };
       }
@@ -821,18 +836,27 @@ if (!gotLock) {
             console.log("SMOKE_OK models=" + st.models.length + " sessions=" + st.sessions.length +
               " oobe=" + oobeNeeded() + " ui=" + JSON.stringify(dom));
             console.log("VIEW_TOOL_OK " + st.tools.some((x: any) => x.name === "read_image"));
-            // 访问限制三色自检：自绘下拉的可见按钮与菜单项是否真的带上了模式色
+            // 访问限制自检：触发器带（低饱和）模式色、菜单项一律墨色、对话框里也能改
             const accProbe = await win!.webContents.executeJavaScript(`(function(){
               var s=document.getElementById('accessSel');
               var w=s.closest('.csel'); var b=w?w.querySelector('.csel-btn'):null;
-              var out={btn:{},menu:{}};
+              var cs=document.getElementById('chatAccessSel');
+              var cw=cs?cs.closest('.csel'):null; var cb=cw?cw.querySelector('.csel-btn'):null;
+              var out={btn:{},menu:{},menuNeutral:true,icon:{},chat:{present:!!(cs&&cb&&document.querySelector('.inwrap #chatAccessSel')),synced:true,color:''}};
+              var syncOk=true;
               ['workspace','readonly','full'].forEach(function(v){
                 s.value=v; s.dispatchEvent(new Event('change',{bubbles:true}));
                 out.btn[v]=b?getComputedStyle(b).color:'';
+                out.icon[v]=!!(b&&b.querySelector('.csel-acc svg'));
+                if(cs&&cs.value!==v) syncOk=false;
               });
+              out.chat.synced=!!cs&&syncOk&&cs.value==='full';
+              out.chat.color=cb?getComputedStyle(cb).color:'';
               if(b){ b.click();
-                document.querySelectorAll('.csel-menu .csel-item[data-mode]').forEach(function(it){
-                  out.menu[it.dataset.mode]=getComputedStyle(it).color;
+                document.querySelectorAll('.csel-menu .csel-item').forEach(function(it){
+                  var c=getComputedStyle(it).color;
+                  out.menu[it.textContent.trim()]=c;
+                  if(it.dataset.mode) out.menuNeutral=false;
                 });
                 document.body.dispatchEvent(new MouseEvent('mousedown',{bubbles:true}));
               }
@@ -983,7 +1007,7 @@ if (!gotLock) {
                 await win!.webContents.executeJavaScript("window.agent.invoke('setModel','mock',1)");
                 await new Promise((r) => setTimeout(r, 250));
                 const ui = await win!.webContents.executeJavaScript(
-                  "({turns:document.querySelectorAll('.turn').length, acts:document.querySelectorAll('.act').length, think:document.querySelectorAll('.act.think').length, foot:document.querySelectorAll('.turn .foot').length, answer:document.querySelectorAll('.answer').length, openThink:document.querySelectorAll('.act.think.open').length, addBadges:document.querySelectorAll('.act .badge.add').length, delBadges:document.querySelectorAll('.act .badge.del').length, exitBadges:document.querySelectorAll('.act .badge.exit-ok').length, errBoxes:document.querySelectorAll('.act-body .errbox').length, spinLeft:document.querySelectorAll('.turn .act .spin').length, artifactCards:document.querySelectorAll('#artifactList .artifact-card').length, turnArtifacts:document.querySelectorAll('.turn-artifacts .artifact-card').length, ansSeq:(function(){var t=[...document.querySelectorAll('.turn')].pop();if(!t)return null;var seq=[...t.querySelectorAll('.turn-body > *')].map(function(x){return x.className.split(' ')[0]});var firstA=-1,lastAct=-1;for(var i=0;i<seq.length;i++){if(seq[i]==='answer'&&firstA<0)firstA=i;if(seq[i]==='act')lastAct=i}var lastIsAns=false;for(var i=seq.length-1;i>=0;i--){if(seq[i]==='answer'){lastIsAns=true;break}if(seq[i]==='act')break}return {answers:seq.filter(function(c){return c==='answer'}).length,interleaved:firstA>=0&&lastAct>=0&&firstA<lastAct,ansLast:lastIsAns}})(), split:document.querySelectorAll('.model-split').length, splitTxt:(document.querySelector('.model-split')||{textContent:''}).textContent})"
+                  "({turns:document.querySelectorAll('.turn').length, acts:document.querySelectorAll('.act').length, think:document.querySelectorAll('.act.think').length, foot:document.querySelectorAll('.turn .foot').length, answer:document.querySelectorAll('.answer').length, openThink:document.querySelectorAll('.act.think.open').length, addBadges:document.querySelectorAll('.act .badge.add').length, delBadges:document.querySelectorAll('.act .badge.del').length, exitBadges:document.querySelectorAll('.act .badge.exit-ok').length, errBoxes:document.querySelectorAll('.act-body .errbox').length, spinLeft:document.querySelectorAll('.turn .act .spin').length, artifactCards:document.querySelectorAll('#artifactList .artifact-card').length, turnArtifacts:document.querySelectorAll('.turn-artifacts .artifact-card').length, ansSeq:(function(){var t=[...document.querySelectorAll('.turn')].pop();if(!t)return null;var seq=[...t.querySelectorAll('.turn-body > *')].map(function(x){var c=x.className.split(' ')[0];return c==='proc'?'act':c});var firstA=-1,lastAct=-1;for(var i=0;i<seq.length;i++){if(seq[i]==='answer'&&firstA<0)firstA=i;if(seq[i]==='act')lastAct=i}var lastIsAns=false;for(var i=seq.length-1;i>=0;i--){if(seq[i]==='answer'){lastIsAns=true;break}if(seq[i]==='act')break}return {answers:seq.filter(function(c){return c==='answer'}).length,interleaved:firstA>=0&&lastAct>=0&&firstA<lastAct,ansLast:lastIsAns}})(), split:document.querySelectorAll('.model-split').length, splitTxt:(document.querySelector('.model-split')||{textContent:''}).textContent, proc:document.querySelectorAll('.turn .proc').length, procSum:(document.querySelector('.turn .proc .proc-sum')||{textContent:''}).textContent, procInner:document.querySelectorAll('.turn .proc .proc-body > .act').length})"
                 );
                 console.log("TURN_UI_OK " + JSON.stringify(ui));
               } catch (e: any) { console.log("TURN_UI_ERROR " + (e?.message || e)); }
