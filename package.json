@@ -3,7 +3,10 @@
   "version": "1.0.2",
   "description": "竹影清风AI工作台（ZYWindAIAgent）— 极简 AI Agent 桌面工具",
   "main": "out/main/main.js",
-  "author": "zyqf",
+  "author": {
+    "name": "竹影清风（ZYWind）",
+    "email": "1192147891@qq.com"
+  },
   "license": "MIT",
   "scripts": {
     "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.js",
@@ -53,7 +56,8 @@
       "createStartMenuShortcut": true,
       "shortcutName": "竹影清风AI工作台",
       "artifactName": "ZYWindAIAgent-Setup-${version}-${arch}.${ext}"
-    }
+    },
+    "copyright": "Copyright © 2026 竹影清风(ZYWind)"
   },
   "allowScripts": {
     "electron@45.4.1": true
