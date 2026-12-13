@@ -10,7 +10,7 @@
   "license": "MIT",
   "scripts": {
     "build": "tsc -p tsconfig.main.json && tsc -p tsconfig.renderer.json && node scripts/copy-static.js",
-    "test": "npm run build && node --test tests/run-command-stdin.test.cjs tests/artifacts.test.cjs tests/tool-protocol.test.cjs tests/tools-smoke.test.cjs tests/ppt-robust.test.cjs tests/fc-mode.test.cjs tests/cloud-tools.test.cjs tests/model-profiles.test.cjs tests/minimax-gemini.test.cjs",
+    "test": "npm run build && node --test tests/run-command-stdin.test.cjs tests/artifacts.test.cjs tests/tool-protocol.test.cjs tests/tool-pairing.test.cjs tests/tools-smoke.test.cjs tests/ppt-robust.test.cjs tests/fc-mode.test.cjs tests/cloud-tools.test.cjs tests/model-profiles.test.cjs tests/minimax-gemini.test.cjs",
     "start": "npm run build && electron .",
     "smoke": "npm run build && electron . --smoke",
     "selfcheck": "npm run build && node scripts/selfcheck.cjs",

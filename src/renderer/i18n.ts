@@ -74,7 +74,7 @@ const ZH: Dict = {
   step_denied: "已拒绝",
   cacheLimit: "会话缓存上限（MB，0 = 不限制）",
   idleTimeout: "无输出超时（秒，30–1800）",
-  idleTimeoutHint: "只有「一个字节都没收到」才算超时；模型慢就调大，默认 180 秒。",
+  idleTimeoutHint: "只有「一个字节都没收到」才算超时；模型慢就调大，默认 60 秒。",
   cachePruned: "已按缓存上限清理 {n} 个最久远的对话",
   modelSelTitle: "本对话使用的模型 / 线路（跟随模型库 JSON 动态更新）",
 
@@ -301,7 +301,7 @@ const ZH: Dict = {
   jsonError: "自定义模型 JSON 格式错误：",
 
   retry: "连接失败，重试 {n}/2 · {model}/{route}：{msg}",
-  slowModel: "模型响应较慢，正在等待输出；超过 {sec} 秒无输出才会中断重试",
+  slowModel: "模型响应较慢，正在等待输出；超过 {sec} 秒无输出会中断重试",
   retryCut: "工具调用参数被截断，已清掉残片并自动重试（建议模型拆小调用）",
   modelSlowNotice: "已经超过 90 秒没有收到任何输出，仍在等待（可点右下角停止）",
   fcDowngrade: "这条线路不接受原生工具调用，已自动改用 JSON 协议重跑本步",
@@ -436,7 +436,7 @@ const EN: Dict = {
   step_denied: "Denied",
   cacheLimit: "Conversation cache limit (MB, 0 = unlimited)",
   idleTimeout: "No-output timeout (s, 30–1800)",
-  idleTimeoutHint: "Only counts when not a single byte arrives; raise it if the model is slow. Default 180s.",
+  idleTimeoutHint: "Only counts when not a single byte arrives; raise it if the model is slow. Default 60s.",
   cachePruned: "Removed {n} oldest conversations to stay under the cache limit",
   modelSelTitle: "Model / route for this conversation (hot-loaded from the model JSON)",
 
@@ -664,7 +664,7 @@ const EN: Dict = {
   jsonError: "Invalid custom models JSON: ",
 
   retry: "Connection failed, retry {n}/2 · {model}/{route}: {msg}",
-  slowModel: "Model is slow to respond; waiting. Aborts and retries only after {sec}s without output",
+  slowModel: "Model is slow to respond; waiting. Interrupts and retries after {sec}s without output",
   retryCut: "Tool-call arguments were truncated; cleared the fragment and retrying (asking the model to split the call)",
   modelSlowNotice: "No output received for over 90 seconds; still waiting (click stop at bottom right)",
   fcDowngrade: "This route rejects native tool calls; retrying the step with the JSON protocol",

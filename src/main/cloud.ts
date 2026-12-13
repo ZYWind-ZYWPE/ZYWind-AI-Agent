@@ -307,9 +307,11 @@ export class CloudAccount {
       .filter((m: any) => m && m.id && m.name)
       .map((m: any) => {
         // 唯一模型列表：服务端每个模型只下发一条线路（会员自动高速）
-        // 服务端现在下发模型的全部线路（高速+普通），每条自带真实 routeIdx / fast / locked。
-        // 本地 routes 数组顺序 == 服务端 routes 顺序，因此本地下标 i 就是真实线路下标，可直接回传。
-        const incoming: any[] = Array.isArray(m.routes) && m.routes.length ? m.routes : [];
+        // 服务端下发过两种形状：老版本 routes:[...]（全部线路），新版本 route:{...} + routeIdx（单条线路）。
+        // 两种都要认，否则新接口下 routes 为空 → 每个模型都「没有可用线路」，界面上就是所有模型全挂。
+        const incoming: any[] = Array.isArray(m.routes) && m.routes.length
+          ? m.routes
+          : (m.route && typeof m.route === "object" ? [m.route] : []);
         const defIdx = Number.isInteger(m.routeIdx) ? Number(m.routeIdx) : 0;
         const routes = incoming.map((r: any, i: number) => ({
           ...normalizeRoute({

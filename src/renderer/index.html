@@ -1340,7 +1340,7 @@ header .sp{flex:1}
   </div>
   <div class="field"><label data-i18n="cacheLimit">会话缓存上限（MB，0 = 不限制）</label><input id="c_cache" type="number" min="0" step="50"></div>
   <div class="field"><label data-i18n="idleTimeout">无输出超时（秒，30–1800）</label><input id="c_idle" type="number" min="30" max="1800" step="30">
-    <small data-i18n="idleTimeoutHint">只有「一个字节都没收到」才算超时；模型慢就调大，默认 180 秒。</small></div>
+    <small data-i18n="idleTimeoutHint">只有「一个字节都没收到」才算超时；模型慢就调大，默认 60 秒。</small></div>
   <div class="field"><label data-i18n="extraPrompt">自定义附加系统提示词</label><textarea id="c_extra" data-i18n-ph="extraPlaceholder" placeholder="例如：永远不要修改 C:\Windows 下的任何文件"></textarea></div>
   <label class="chk"><input type="checkbox" id="c_fc"><span data-i18n="fcMode">强制 JSON 协议模式（正常情况下会自动识别线路是否支持原生工具调用，只有确实识别不出来时才需要手动勾选）</span></label>
   <div class="field"><label data-i18n="customModels">自定义大模型</label>

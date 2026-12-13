@@ -10,6 +10,7 @@ import { chatStream, StreamToolFilter } from "./llm";
 import type { CloudAccount } from "./cloud";
 import { executeTool, splitMeta, TOOL_SCHEMAS, isToolDisabled, toolsTextPrompt, toolsView, compactToolSchemas, coreToolSchemas, type ToolHost } from "./tools";
 import { profileFor, type ModelProfile } from "./modelprofiles";
+import { pairToolMessages } from "./toolpair";
 import { BgTaskManager, bgNotifyText, type BgTaskInfo } from "./bgtasks";
 import { estimateTokens, resolveLimit, fmtK, guessContext, type LimitInfo } from "./context";
 import { prepareAttachments, attachmentText, imageParts } from "./attachments";
@@ -1182,13 +1183,14 @@ export class Agent implements ToolHost {
       const add: ChatMsg[] = missing.map((tc) => {
         const text = `工具调用 ${tc.function?.name || "tool"} 在被中断或应用退出前没有记录到结果，结果未知。` +
           "若该操作可能有副作用（写文件、执行命令、改动文档），请先核实实际状态再决定是否重试；只读或幂等操作可以直接重试。";
-        // JSON 协议模式下发出去的是 user 角色（模型不接受孤立 tool 消息），两种模式都要让模型真的看到这条
-        return isJson
+        const id = String(tc?.id || "").trim();
+        // 没有 id 的调用补不出合法配对：改走 user 角色，既让模型看到提示，又不会发出「缺 tool_call_id」的 tool 消息
+        return isJson || !id
           ? {
               role: "user", content: text, turnIndex: m.turnIndex ?? 0,
               toolResult: true, toolName: tc.function?.name || "tool", toolArgs: tc.function?.arguments || "{}",
             }
-          : { role: "tool", tool_call_id: tc.id, content: text, turnIndex: m.turnIndex ?? 0 };
+          : { role: "tool", tool_call_id: id, content: text, turnIndex: m.turnIndex ?? 0 };
       });
       hist.splice(i + 1, 0, ...add);
       i += add.length;
@@ -1930,37 +1932,10 @@ export class Agent implements ToolHost {
     const cooled = (x: any) => (this.routeCooldown.get(this.routeKey(x)) || 0) > now;
     const routes = [...ordered.filter((x: any) => !cooled(x)), ...ordered.filter((x: any) => cooled(x))];
     // history 里带了 turnIndex / reasoning / attachments 等界面字段，发给 API 前剔除，避免供应商报错。
-    // 对齐 harness 的日志一致性：tool_call 与 tool 结果必须成对，残缺/孤立的一律剔除。
+    // 工具配对必须严格成立，否则上游会拿「tool 消息缺少 tool_call_id」「tool_call 没有结果」直接 400：
+    // 规则集中在 pairToolMessages（配不齐就整批降级成纯文本，不让整个回合断掉）。
     const raw = this.history.filter((m) => !m.uiOnly);
-    const resultIds = new Set(raw.filter((m) => m.role === "tool" && m.tool_call_id).map((m) => String(m.tool_call_id)));
-    // 第一遍：只认「既有调用又有结果」的 call id
-    const keptCallIds = new Set<string>();
-    for (const m of raw) {
-      if (m.role === "assistant" && m.tool_calls?.length) {
-        for (const tc of m.tool_calls) {
-          if (resultIds.has(String(tc.id))) keptCallIds.add(String(tc.id));
-        }
-      }
-    }
-    // 第二遍：残缺的 tool_calls 与孤立的 tool 结果都要丢掉，否则请求会被 400 拒绝
-    const clean: ChatMsg[] = [];
-    for (const m of raw) {
-      if (m.role === "assistant" && m.tool_calls?.length) {
-        const calls = m.tool_calls.filter((tc) => keptCallIds.has(String(tc.id)));
-        const text = contentToText(m.content);
-        if (calls.length) {
-          clean.push({ role: "assistant", content: m.content, tool_calls: calls });
-        } else if (text) {
-          clean.push({ role: "assistant", content: m.content });
-        }
-        continue;
-      }
-      if (m.role === "tool" && m.tool_call_id && !keptCallIds.has(String(m.tool_call_id))) continue;
-      const out: ChatMsg = { role: m.role, content: m.content };
-      if (m.tool_calls) out.tool_calls = m.tool_calls;
-      if (m.tool_call_id) out.tool_call_id = m.tool_call_id;
-      clean.push(out);
-    }
+    const clean: ChatMsg[] = pairToolMessages(raw);
     const messages: ChatMsg[] = [{ role: "system", content: system }, ...clean];
     let lastErr: any = null;
     let downgraded = false;
@@ -1991,12 +1966,13 @@ export class Agent implements ToolHost {
     this.streamText = "";
     this.streamReason = "";
     // 单次请求「完全没有任何输出」的上限：超时主动中断并换线路/重试（对齐 harness 的空转保护）。
-    // 阈值来自设置（默认 180 秒）：本地/云端模型排队 + 长思考时经常几十秒没有任何字节，
-    // 60 秒就掐断会把正常请求当卡死，重试的内容还会和上一段拼在一起，看起来就像「对话被截断」。
-    const idleSec = Math.max(30, Math.min(1800, Number((cfg as any).idleTimeoutSec) || 180));
+    // 阈值来自设置（默认 60 秒）。注意：这里只管「空转多久才掐断」，
+    // 「模型响应较慢」那行提示的出场时机由下面的 SLOW_NOTICE_MS 单独控制，两者不要混在一起改。
+    const idleSec = Math.max(30, Math.min(1800, Number((cfg as any).idleTimeoutSec) || 60));
     const IDLE_MS = idleSec * 1000;
-    // 慢提示在「阈值的三分之一」或 20 秒时给出（最多一次/回合）：既要让用户知道还在等，也不要刷屏
-    const SLOW_NOTICE_MS = Math.min(20000, Math.max(8000, Math.floor(IDLE_MS / 3)));
+    // 慢提示出场时机：默认等到阈值的三分之二（60 秒阈值 → 40 秒才提示），
+    // 既能在掐断前给用户一个「还在等」的信号，又不会刚发出去就弹这行字。
+    const SLOW_NOTICE_MS = Math.min(120000, Math.max(25000, Math.floor((IDLE_MS * 2) / 3)));
 
     for (let ri = 0; ri < routes.length; ri++) {
       const r = routes[ri];
@@ -2474,6 +2450,14 @@ export class Agent implements ToolHost {
           displayContent = echoFree;
           this.emit({ type: "answer_reset" });
           if (echoFree.trim()) this.emit({ type: "delta", text: echoFree });
+        }
+        // 工具调用 id 归一化：有的上游/文本协议解析结果里 id 为空，空 id 会让后面的工具结果
+        // 变成「没有 tool_call_id 的 tool 消息」，整条请求被上游 400 拒掉。这里一次性补齐，保证配对成立。
+        if (res.toolCalls.length) {
+          const stamp = Date.now();
+          res.toolCalls.forEach((tc: any, i: number) => {
+            if (!String(tc?.id || "").trim()) tc.id = `call_${stamp}_${i}`;
+          });
         }
         const hasToolCalls = res.toolCalls.length > 0;
         // step 结束事件：整轮事件序列可审计（第几步、几个工具、为什么结束）。

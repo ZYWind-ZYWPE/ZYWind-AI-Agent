@@ -2443,7 +2443,7 @@ window.agent.onEvent((e: any) => {
       break;
     case "status":
       // 慢模型提示里的秒数取当前设置，别写死 60
-      if (e.key === "slowModel") addSys(t(e.key, { sec: String(cfg.idleTimeoutSec || 180) }));
+      if (e.key === "slowModel") addSys(t(e.key, { sec: String(cfg.idleTimeoutSec || 60) }));
       else addSys(e.key ? t(e.key, e.vars) : e.text);
       break;
     case "context_update": paintContext(e.context); break;
@@ -3213,7 +3213,7 @@ function openSettings(): void {
   ($("c_access") as HTMLSelectElement).value = cfg.accessMode || "full";
   paintAccessSel();
   ($("c_cache") as HTMLInputElement).value = String(cfg.cacheLimitMB ?? 500);
-  ($("c_idle") as HTMLInputElement).value = String(cfg.idleTimeoutSec ?? 180);
+  ($("c_idle") as HTMLInputElement).value = String(cfg.idleTimeoutSec ?? 60);
   ($("c_extra") as HTMLTextAreaElement).value = cfg.extraSystem || "";
   ($("c_fc") as HTMLInputElement).checked = !!cfg.disableFC;
   $("testResult").textContent = "";
@@ -3232,7 +3232,7 @@ $("btnSetSave").addEventListener("click", async () => {
     workdir: ($("c_wd") as HTMLInputElement).value.trim(),
     accessMode: ($("c_access") as HTMLSelectElement).value,
     cacheLimitMB: Math.max(0, parseInt(($("c_cache") as HTMLInputElement).value) || 0),
-    idleTimeoutSec: Math.max(30, Math.min(1800, parseInt(($("c_idle") as HTMLInputElement).value) || 180)),
+    idleTimeoutSec: Math.max(30, Math.min(1800, parseInt(($("c_idle") as HTMLInputElement).value) || 60)),
     extraSystem: ($("c_extra") as HTMLTextAreaElement).value,
     disableFC: ($("c_fc") as HTMLInputElement).checked,
   };
